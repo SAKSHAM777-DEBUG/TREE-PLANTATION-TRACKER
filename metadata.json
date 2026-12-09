@@ -1,0 +1,6 @@
+{
+  "name": "Tree Plantation Tracker — GLA University",
+  "description": "Campus sustainability and tree care tracker for Eco-Club volunteers and campus gardeners at GLA University.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,504 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account record containing PII (email) accessible only to the owner or campus admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["volunteer", "gardener"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "department", "role", "createdAt", "updatedAt"]
+    },
+    "CampusMemberPublic": {
+      "title": "CampusMemberPublic",
+      "description": "Public campus contributor directory entry without PII for attribution on care visits and tasks.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["volunteer", "gardener"]
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "role", "department", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server/admin-controlled document granting campus administrator privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "CampusMetaDoc": {
+      "title": "CampusMetaDoc",
+      "description": "Sentinel metadata document preventing duplicate initial demo seeding.",
+      "type": "object",
+      "properties": {
+        "seededBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "treeCount": {
+          "type": "integer"
+        }
+      },
+      "required": ["seededBy", "seededAt", "treeCount"]
+    },
+    "Tree": {
+      "title": "Tree",
+      "description": "Registered GLA University campus tree with physical tag, GPS coordinates, and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "species": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "botanical_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "zone_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "map_x": {
+          "type": "number"
+        },
+        "map_y": {
+          "type": "number"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "planted_on": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Healthy", "Needs Attention", "Critical", "Deceased / Removed"]
+        },
+        "status_updated_at": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status_updated_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "created_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tag",
+        "species",
+        "botanical_name",
+        "zone_id",
+        "location",
+        "map_x",
+        "map_y",
+        "lat",
+        "lng",
+        "planted_on",
+        "status",
+        "status_updated_at",
+        "status_updated_by",
+        "created_by",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CareVisit": {
+      "title": "CareVisit",
+      "description": "Immutable field care visit record tied to a campus tree.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tree_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "volunteer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "Watering",
+            "Weeding",
+            "Fertilizing",
+            "Mulching",
+            "Pruning",
+            "Pest Treatment",
+            "Health Inspection",
+            "Status Update"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1000
+        },
+        "recorded_status": {
+          "type": "string",
+          "enum": ["Healthy", "Needs Attention", "Critical", "Deceased / Removed"]
+        },
+        "linked_task_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "tree_id", "volunteer_id", "date", "action", "note", "createdAt"]
+    },
+    "GrowthLog": {
+      "title": "GrowthLog",
+      "description": "Tree height, trunk diameter, and canopy measurement reading.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tree_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recorded_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "height_cm": {
+          "type": "number"
+        },
+        "trunk_diameter_cm": {
+          "type": "number"
+        },
+        "canopy_spread_cm": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "tree_id", "recorded_by", "date", "height_cm", "createdAt"]
+    },
+    "TreePhoto": {
+      "title": "TreePhoto",
+      "description": "Compact tree field photograph reference or compressed thumbnail.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tree_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "care_visit_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "uploaded_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "storage_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 95000
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "tree_id", "uploaded_by", "date", "storage_path", "createdAt"]
+    },
+    "ScheduledTask": {
+      "title": "ScheduledTask",
+      "description": "Scheduled tree maintenance task with terminal completion/cancellation lock.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tree_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "task_type": {
+          "type": "string",
+          "enum": [
+            "Watering",
+            "Weeding",
+            "Fertilizing",
+            "Mulching",
+            "Pruning",
+            "Pest Treatment",
+            "Health Inspection"
+          ]
+        },
+        "due_date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "assigned_user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "completed", "cancelled"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "created_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completed_at": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "completion_care_visit_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cancelled_at": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancellation_reason": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "id",
+        "tree_id",
+        "task_type",
+        "due_date",
+        "assigned_user_id",
+        "status",
+        "created_by",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Campus administrator markers."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user account profiles containing email PII."
+    },
+    "/members/{uid}": {
+      "schema": { "$ref": "#/entities/CampusMemberPublic" },
+      "description": "Public campus volunteer & gardener directory (no PII)."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/CampusMetaDoc" },
+      "description": "Campus seed sentinel preventing duplicate seeding."
+    },
+    "/trees/{treeId}": {
+      "schema": { "$ref": "#/entities/Tree" },
+      "description": "Shared GLA University tree inventory."
+    },
+    "/careVisits/{visitId}": {
+      "schema": { "$ref": "#/entities/CareVisit" },
+      "description": "Immutable care visit logs linked to campus trees."
+    },
+    "/growthLogs/{logId}": {
+      "schema": { "$ref": "#/entities/GrowthLog" },
+      "description": "Tree growth measurement history."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/TreePhoto" },
+      "description": "Tree field photography metadata and compressed thumbnails."
+    },
+    "/scheduledTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ScheduledTask" },
+      "description": "Scheduled campus tree care tasks."
+    }
+  }
+}

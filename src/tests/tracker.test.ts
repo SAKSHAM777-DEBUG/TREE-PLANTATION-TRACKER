@@ -1,0 +1,418 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildSeedData } from '../data/seedData';
+import { runDeterministicHealthAssessment } from '../utils/aiAssessment';
+import {
+  addDaysISO,
+  getTodayISO,
+  isCompletedInLast7Days,
+  toLocalISODate,
+} from '../utils/dateUtils';
+import { estimateTreeEcoBenefits } from '../utils/ecoBenefits';
+import {
+  buildNaacAuditJson,
+  computeNaacAuditSummary,
+} from '../utils/naacAudit';
+import {
+  addGrowthRecord,
+  addTreeRecord,
+  cancelTaskRecord,
+  completeTaskRecord,
+  recordBatchCareRound,
+  recordCareVisitRecord,
+  scheduleTaskRecord,
+  TrackerState,
+  updateTreeStatusRecord,
+} from '../utils/trackerEngine';
+
+function createFreshState(activeUserId = 'user-aarav'): TrackerState {
+  const seed = buildSeedData();
+  return {
+    ...seed,
+    activeUserId,
+  };
+}
+
+test('TC-01: Successful tree creation normalizes tag and adds initial CareVisit', () => {
+  const state = createFreshState('user-aarav');
+  const today = getTodayISO();
+
+  const res = addTreeRecord(state, {
+    tag: 'gla-ashoka-101',
+    species: 'Ashoka',
+    zone_id: 'zone-academic',
+    location: 'Academic Block A Lawn',
+    map_x: 45,
+    map_y: 25,
+    planted_on: today,
+    status: 'Healthy',
+    initial_height_cm: 105,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.httpStatus, 201);
+  assert.equal(res.data?.tag, 'GLA-ASHOKA-101');
+  assert.ok(res.nextState);
+  assert.equal(res.nextState.trees.length, state.trees.length + 1);
+  assert.equal(res.nextState.growthLogs.length, state.growthLogs.length + 1);
+});
+
+test('TC-02: Duplicate physical tag rejected case-insensitively with whitespace trimmed', () => {
+  const base = createFreshState('user-aarav');
+  const today = getTodayISO();
+
+  const first = addTreeRecord(base, {
+    tag: 'GLA-ASHOKA-101',
+    species: 'Ashoka',
+    zone_id: 'zone-academic',
+    location: 'Academic Block A Lawn',
+    map_x: 45,
+    map_y: 25,
+    planted_on: today,
+    status: 'Healthy',
+  });
+  assert.equal(first.ok, true);
+  const stateAfterFirst = first.nextState!;
+
+  const dup = addTreeRecord(stateAfterFirst, {
+    tag: '  gla-ashoka-101  ',
+    species: 'Neem',
+    zone_id: 'zone-library',
+    location: 'Library Garden',
+    map_x: 20,
+    map_y: 20,
+    planted_on: today,
+    status: 'Healthy',
+  });
+
+  assert.equal(dup.ok, false);
+  assert.equal(dup.httpStatus, 409);
+  assert.equal(dup.field, 'tag');
+  assert.equal(
+    stateAfterFirst.trees.filter((t) => t.tag === 'GLA-ASHOKA-101').length,
+    1
+  );
+});
+
+test('TC-03: Invalid calendar dates and future plantation dates are rejected', () => {
+  const state = createFreshState('user-aarav');
+
+  const futureRes = addTreeRecord(state, {
+    tag: 'GLA-NEEM-999',
+    species: 'Neem',
+    zone_id: 'zone-library',
+    location: 'Library Garden',
+    map_x: 20,
+    map_y: 20,
+    planted_on: '2099-12-31',
+    status: 'Healthy',
+  });
+  assert.equal(futureRes.ok, false);
+  assert.equal(futureRes.httpStatus, 400);
+  assert.equal(futureRes.field, 'planted_on');
+
+  const malformedRes = addTreeRecord(state, {
+    tag: 'GLA-NEEM-998',
+    species: 'Neem',
+    zone_id: 'zone-library',
+    location: 'Library Garden',
+    map_x: 20,
+    map_y: 20,
+    planted_on: '2025-02-30',
+    status: 'Healthy',
+  });
+  assert.equal(malformedRes.ok, false);
+  assert.equal(malformedRes.httpStatus, 400);
+  assert.equal(malformedRes.field, 'planted_on');
+});
+
+test('TC-04: Care visit recording updates tree status & enforces Volunteer Deceased restriction', () => {
+  const state = createFreshState('user-aarav'); // Volunteer
+  const today = getTodayISO();
+
+  const visitRes = recordCareVisitRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    action: 'Watering',
+    note: 'Soil dry; minor leaf drooping',
+    new_status: 'Needs Attention',
+  });
+
+  assert.equal(visitRes.ok, true);
+  assert.equal(visitRes.httpStatus, 201);
+  const updatedTree = visitRes.nextState!.trees.find((t) => t.id === 'tree-001');
+  assert.equal(updatedTree?.status, 'Needs Attention');
+  assert.equal(updatedTree?.status_updated_by, 'user-aarav');
+
+  // Volunteer cannot mark Deceased / Removed
+  const deceasedAttempt = updateTreeStatusRecord(
+    state,
+    'tree-001',
+    'Deceased / Removed',
+    'Attempting deactivation as volunteer'
+  );
+  assert.equal(deceasedAttempt.ok, false);
+  assert.equal(deceasedAttempt.httpStatus, 403);
+
+  // Gardener CAN mark Deceased / Removed
+  const gardenerState = createFreshState('user-ramesh');
+  const gardenerDeceased = updateTreeStatusRecord(
+    gardenerState,
+    'tree-001',
+    'Deceased / Removed',
+    'Verified root failure by horticulture team'
+  );
+  assert.equal(gardenerDeceased.ok, true);
+  assert.equal(
+    gardenerDeceased.nextState!.trees.find((t) => t.id === 'tree-001')?.status,
+    'Deceased / Removed'
+  );
+});
+
+test('TC-05: Task scheduling, atomic completion to CareVisit, and double-completion guard', () => {
+  const gardenerState = createFreshState('user-ramesh');
+  const tomorrow = addDaysISO(getTodayISO(), 1);
+
+  // Inactive tree cannot be scheduled
+  const inactiveAttempt = scheduleTaskRecord(gardenerState, {
+    tree_id: 'tree-010', // Deceased / Removed
+    task_type: 'Watering',
+    due_date: tomorrow,
+    assigned_user_id: 'user-aarav',
+  });
+  assert.equal(inactiveAttempt.ok, false);
+  assert.equal(inactiveAttempt.httpStatus, 400);
+
+  // Schedule valid task for Aarav
+  const schedRes = scheduleTaskRecord(gardenerState, {
+    tree_id: 'tree-001',
+    task_type: 'Mulching',
+    due_date: tomorrow,
+    assigned_user_id: 'user-aarav',
+    notes: 'Apply dry leaves mulch ring',
+  });
+  assert.equal(schedRes.ok, true);
+  const createdTask = schedRes.data!;
+  const stateWithTask = { ...schedRes.nextState!, activeUserId: 'user-aarav' };
+
+  // Complete task atomically
+  const completeRes = completeTaskRecord(stateWithTask, {
+    task_id: createdTask.id,
+    note: 'Applied 5cm dry leaf mulch around basin',
+    new_status: 'Healthy',
+  });
+  assert.equal(completeRes.ok, true);
+  const completedTask = completeRes.nextState!.scheduledTasks.find(
+    (t) => t.id === createdTask.id
+  );
+  assert.equal(completedTask?.status, 'completed');
+  assert.ok(completedTask?.completion_care_visit_id);
+
+  // Double-submit rejected
+  const doubleSubmit = completeTaskRecord(completeRes.nextState!, {
+    task_id: createdTask.id,
+    note: 'Duplicate click',
+  });
+  assert.equal(doubleSubmit.ok, false);
+  assert.equal(doubleSubmit.httpStatus, 409);
+
+  // Volunteer cannot cancel another user's task
+  const otherTaskRes = scheduleTaskRecord(gardenerState, {
+    tree_id: 'tree-002',
+    task_type: 'Pruning',
+    due_date: tomorrow,
+    assigned_user_id: 'user-priya',
+  });
+  const volunteerView = { ...otherTaskRes.nextState!, activeUserId: 'user-aarav' };
+  const cancelOther = cancelTaskRecord(
+    volunteerView,
+    otherTaskRes.data!.id,
+    'Trying to cancel'
+  );
+  assert.equal(cancelOther.ok, false);
+  assert.equal(cancelOther.httpStatus, 403);
+});
+
+test('TC-06: AI Health Assessment handles missing data, conflicts, and deterministic triage', () => {
+  const emptyRes = runDeterministicHealthAssessment({
+    species: 'Neem',
+    planted_on: '2025-01-01',
+    observed_symptoms: [],
+    soil_moisture: 'Unknown',
+    user_raw_notes: 'ok',
+  });
+  assert.equal(emptyRes.execution_mode, 'Labelled Mock (Deterministic)');
+  assert.equal(emptyRes.confidence_level, 'insufficient_data');
+  assert.equal(emptyRes.suggested_status, null);
+
+  const conflictRes = runDeterministicHealthAssessment({
+    species: 'Neem',
+    planted_on: '2025-01-01',
+    observed_symptoms: ['Healthy lush canopy', 'Wilting / drooping foliage'],
+    soil_moisture: 'Dry',
+    user_raw_notes: 'Conflicting signs',
+  });
+  assert.equal(conflictRes.confidence_level, 'low');
+  assert.equal(conflictRes.suggested_status, null);
+
+  const dryRes = runDeterministicHealthAssessment({
+    species: 'Neem',
+    planted_on: '2025-01-01',
+    observed_symptoms: ['Dry or cracked topsoil', 'Yellowing leaves'],
+    soil_moisture: 'Dry',
+    user_raw_notes: 'Soil crust dry around collar',
+  });
+  assert.equal(dryRes.confidence_level, 'high');
+  assert.equal(dryRes.suggested_status, 'Needs Attention');
+  assert.ok(dryRes.drafted_visit_note.length > 20);
+});
+
+test('Growth logging & Batch Field Round & Eco-Benefits estimation', () => {
+  const state = createFreshState('user-aarav');
+  const today = getTodayISO();
+
+  // Log new height measurement
+  const gRes = addGrowthRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    height_cm: 252,
+    trunk_diameter_cm: 5.0,
+    canopy_spread_cm: 150,
+    notes: 'Measured during weekly check',
+  });
+  assert.equal(gRes.ok, true);
+  assert.equal(gRes.data?.height_cm, 252);
+
+  // Batch Field Round across active + inactive selection skips inactive trees
+  const batchRes = recordBatchCareRound(gRes.nextState!, {
+    tree_ids: ['tree-001', 'tree-002', 'tree-010'], // tree-010 is Deceased
+    date: today,
+    action: 'Watering',
+    note: 'Morning Eco-Club watering round',
+  });
+  assert.equal(batchRes.ok, true);
+  assert.equal(batchRes.data, 2);
+
+  // Eco-benefit calculation positive for active tree and 0 for deceased
+  const activeTree = gRes.nextState!.trees.find((t) => t.id === 'tree-001')!;
+  const deceasedTree = gRes.nextState!.trees.find((t) => t.id === 'tree-010')!;
+  const estActive = estimateTreeEcoBenefits(activeTree, gRes.nextState!.growthLogs);
+  const estDeceased = estimateTreeEcoBenefits(deceasedTree, gRes.nextState!.growthLogs);
+
+  assert.ok(estActive.annualCo2Kg > 0);
+  assert.ok(estActive.annualStormwaterLiters > 0);
+  assert.equal(estDeceased.annualCo2Kg, 0);
+});
+
+test('NAAC Criterion 7.1 & ESG Audit summary and JSON export payload', () => {
+  const state = createFreshState('user-ramesh');
+  const preparedBy = state.users.find((u) => u.id === 'user-ramesh')!;
+
+  const summary = computeNaacAuditSummary({
+    campusName: 'GLA University Mathura',
+    trees: state.trees,
+    zones: state.zones,
+    careVisits: state.careVisits,
+    growthLogs: state.growthLogs,
+    scheduledTasks: state.scheduledTasks,
+  });
+
+  assert.equal(summary.totalRegistered, state.trees.length);
+  assert.ok(summary.activeTrees > 0 && summary.activeTrees < summary.totalRegistered);
+  assert.ok(summary.survivalRatePct > 0 && summary.survivalRatePct <= 100);
+  assert.ok(summary.nativeSpeciesRatioPct >= 0 && summary.nativeSpeciesRatioPct <= 100);
+  assert.ok(summary.careCompliance14dPct >= 0 && summary.careCompliance14dPct <= 100);
+  assert.ok(summary.cohorts.length >= 1);
+  assert.equal(summary.zoneAudits.length, state.zones.length);
+  assert.ok(summary.annualCo2Kg > 0);
+
+  const cohortPlantedSum = summary.cohorts.reduce((sum, c) => sum + c.planted, 0);
+  assert.equal(cohortPlantedSum, state.trees.length);
+
+  const jsonExport = buildNaacAuditJson({
+    campusName: 'GLA University Mathura',
+    preparedBy,
+    trees: state.trees,
+    zones: state.zones,
+    careVisits: state.careVisits,
+    growthLogs: state.growthLogs,
+    scheduledTasks: state.scheduledTasks,
+  });
+
+  assert.equal(jsonExport.schemaVersion, '1.0.0');
+  assert.equal(jsonExport.preparedBy.name, preparedBy.name);
+  assert.equal(jsonExport.trees.length, state.trees.length);
+  assert.ok(jsonExport.trees.every((tr) => typeof tr.isNative === 'boolean'));
+});
+
+test('Regression: isCompletedInLast7Days respects local calendar day rather than UTC slice', () => {
+  const localMidnight = new Date(2026, 11, 8, 23, 55, 0); // Dec 8 23:55 local (may be Dec 9 UTC)
+  const localISO = toLocalISODate(localMidnight.toISOString());
+  assert.equal(localISO, '2026-12-08');
+
+  const task = {
+    id: 'task-tz',
+    tree_id: 'tree-001',
+    task_type: 'Watering' as const,
+    due_date: '2026-12-08',
+    assigned_user_id: 'user-aarav',
+    status: 'completed' as const,
+    completed_at: localMidnight.toISOString(),
+    created_by: 'user-ramesh',
+    created_at: localMidnight.toISOString(),
+  };
+
+  assert.equal(isCompletedInLast7Days(task, '2026-12-08'), true);
+});
+
+test('Regression: addTreeRecord and addGrowthRecord reject out-of-range measurements and invalid coords', () => {
+  const state = createFreshState('user-aarav');
+  const today = getTodayISO();
+
+  const badCoordRes = addTreeRecord(state, {
+    tag: 'GLA-TEST-BADCOORD',
+    species: 'Neem',
+    zone_id: 'zone-academic',
+    location: 'AB-I East Lawn',
+    map_x: 40,
+    map_y: 50,
+    lat: 120,
+    lng: 77.59,
+    planted_on: today,
+    status: 'Healthy',
+  });
+  assert.equal(badCoordRes.ok, false);
+  assert.equal(badCoordRes.field, 'lat');
+
+  const badInitHeight = addTreeRecord(state, {
+    tag: 'GLA-TEST-BADHEIGHT',
+    species: 'Neem',
+    zone_id: 'zone-academic',
+    location: 'AB-I East Lawn',
+    map_x: 40,
+    map_y: 50,
+    planted_on: today,
+    status: 'Healthy',
+    initial_height_cm: -12,
+  });
+  assert.equal(badInitHeight.ok, false);
+  assert.equal(badInitHeight.field, 'initial_height_cm');
+
+  const badTrunk = addGrowthRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    height_cm: 240,
+    trunk_diameter_cm: -3,
+  });
+  assert.equal(badTrunk.ok, false);
+  assert.equal(badTrunk.field, 'trunk_diameter_cm');
+
+  const badCanopy = addGrowthRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    height_cm: 240,
+    canopy_spread_cm: 5000,
+  });
+  assert.equal(badCanopy.ok, false);
+  assert.equal(badCanopy.field, 'canopy_spread_cm');
+});

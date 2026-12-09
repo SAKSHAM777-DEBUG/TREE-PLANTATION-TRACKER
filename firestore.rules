@@ -1,0 +1,365 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4 / Global Safety Net: deny everything unless explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Phase 3: Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'saksham.goyal_cs26@gla.ac.in' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isGardenerOrAdmin() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/members/$(request.auth.uid)).data.role == 'gardener'
+      );
+    }
+
+    function isCampusMember() {
+      return isVerified() && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/members/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'department', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'department', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.department is string && data.department.size() <= 120
+        && data.role in ['volunteer', 'gardener']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberPublic(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'department', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'role', 'department', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role in ['volunteer', 'gardener']
+        && data.department is string && data.department.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMetaSeed(data) {
+      return data.keys().hasAll(['seededBy', 'seededAt', 'treeCount'])
+        && data.keys().hasOnly(['seededBy', 'seededAt', 'treeCount'])
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp
+        && data.treeCount is int && data.treeCount >= 0 && data.treeCount <= 500;
+    }
+
+    function isValidTree(data) {
+      return data.keys().hasAll([
+          'id', 'tag', 'species', 'botanical_name', 'zone_id', 'location',
+          'map_x', 'map_y', 'lat', 'lng', 'planted_on', 'status',
+          'status_updated_at', 'status_updated_by', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tag', 'species', 'botanical_name', 'zone_id', 'location',
+          'map_x', 'map_y', 'lat', 'lng', 'planted_on', 'status',
+          'status_updated_at', 'status_updated_by', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 40 && data.tag.matches('^[A-Z0-9\\-]+$')
+        && data.species is string && data.species.size() >= 1 && data.species.size() <= 80
+        && data.botanical_name is string && data.botanical_name.size() >= 1 && data.botanical_name.size() <= 120
+        && isValidId(data.zone_id) && data.zone_id.size() <= 64
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 180
+        && data.map_x is number && data.map_x >= 0 && data.map_x <= 100
+        && data.map_y is number && data.map_y >= 0 && data.map_y <= 100
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && isValidDateStr(data.planted_on)
+        && data.status in ['Healthy', 'Needs Attention', 'Critical', 'Deceased / Removed']
+        && data.status_updated_at is string && data.status_updated_at.size() >= 10 && data.status_updated_at.size() <= 40
+        && isValidId(data.status_updated_by)
+        && isValidId(data.created_by)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareVisit(data) {
+      return data.keys().hasAll(['id', 'tree_id', 'volunteer_id', 'date', 'action', 'note', 'createdAt'])
+        && data.keys().hasOnly(['id', 'tree_id', 'volunteer_id', 'date', 'action', 'note', 'recorded_status', 'linked_task_id', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.tree_id)
+        && isValidId(data.volunteer_id)
+        && isValidDateStr(data.date)
+        && data.action in ['Watering', 'Weeding', 'Fertilizing', 'Mulching', 'Pruning', 'Pest Treatment', 'Health Inspection', 'Status Update']
+        && data.note is string && data.note.size() >= 3 && data.note.size() <= 1000
+        && (!('recorded_status' in data) || data.recorded_status in ['Healthy', 'Needs Attention', 'Critical', 'Deceased / Removed'])
+        && (!('linked_task_id' in data) || isValidId(data.linked_task_id))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGrowthLog(data) {
+      return data.keys().hasAll(['id', 'tree_id', 'recorded_by', 'date', 'height_cm', 'createdAt'])
+        && data.keys().hasOnly(['id', 'tree_id', 'recorded_by', 'date', 'height_cm', 'trunk_diameter_cm', 'canopy_spread_cm', 'notes', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.tree_id)
+        && isValidId(data.recorded_by)
+        && isValidDateStr(data.date)
+        && data.height_cm is number && data.height_cm >= 1 && data.height_cm <= 5000
+        && (!('trunk_diameter_cm' in data) || (data.trunk_diameter_cm is number && data.trunk_diameter_cm >= 0.1 && data.trunk_diameter_cm <= 500))
+        && (!('canopy_spread_cm' in data) || (data.canopy_spread_cm is number && data.canopy_spread_cm >= 1 && data.canopy_spread_cm <= 3000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll(['id', 'tree_id', 'uploaded_by', 'date', 'storage_path', 'createdAt'])
+        && data.keys().hasOnly(['id', 'tree_id', 'care_visit_id', 'uploaded_by', 'date', 'storage_path', 'caption', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.tree_id)
+        && (!('care_visit_id' in data) || isValidId(data.care_visit_id))
+        && isValidId(data.uploaded_by)
+        && isValidDateStr(data.date)
+        && data.storage_path is string && data.storage_path.size() >= 1 && data.storage_path.size() <= 95000
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 240))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidScheduledTask(data) {
+      return data.keys().hasAll(['id', 'tree_id', 'task_type', 'due_date', 'assigned_user_id', 'status', 'created_by', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'tree_id', 'task_type', 'due_date', 'assigned_user_id', 'status',
+          'notes', 'created_by', 'createdAt', 'updatedAt',
+          'completed_at', 'completion_care_visit_id', 'cancelled_at', 'cancellation_reason'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.tree_id)
+        && data.task_type in ['Watering', 'Weeding', 'Fertilizing', 'Mulching', 'Pruning', 'Pest Treatment', 'Health Inspection']
+        && isValidDateStr(data.due_date)
+        && isValidId(data.assigned_user_id)
+        && data.status in ['scheduled', 'completed', 'cancelled']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && isValidId(data.created_by)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('completed_at' in data) || (data.completed_at is string && data.completed_at.size() <= 40))
+        && (!('completion_care_visit_id' in data) || isValidId(data.completion_care_visit_id))
+        && (!('cancelled_at' in data) || (data.cancelled_at is string && data.cancelled_at.size() <= 40))
+        && (!('cancellation_reason' in data) || (data.cancellation_reason is string && data.cancellation_reason.size() >= 3 && data.cancellation_reason.size() <= 400));
+    }
+
+    // --- Collection Match Blocks ---
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidUserPrivate(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().role == 'volunteer');
+      allow update: if isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidUserPrivate(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'updatedAt']) && incoming().role == existing().role)
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /members/{uid} {
+      allow get: if isValidId(uid) && isVerified();
+      allow list: if isVerified() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidMemberPublic(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().role == 'volunteer');
+      allow update: if isValidId(uid)
+        && (isOwner(uid) || isAdmin())
+        && isValidMemberPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'updatedAt']) && incoming().role == existing().role)
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isVerified();
+      allow list: if isVerified() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 50;
+      allow create: if isValidId(docId)
+        && docId == 'seed'
+        && isCampusMember()
+        && isValidMetaSeed(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+      allow update, delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /trees/{treeId} {
+      allow get: if isValidId(treeId) && isCampusMember();
+      allow list: if isCampusMember() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(treeId)
+        && isCampusMember()
+        && isValidTree(incoming())
+        && incoming().id == treeId
+        && incoming().created_by == request.auth.uid
+        && incoming().status_updated_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status != 'Deceased / Removed' || isGardenerOrAdmin());
+      allow update: if isValidId(treeId)
+        && isCampusMember()
+        && isValidTree(incoming())
+        && incoming().id == existing().id
+        && incoming().tag == existing().tag
+        && incoming().created_by == existing().created_by
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'status_updated_at', 'status_updated_by', 'updatedAt'])
+            && incoming().status_updated_by == request.auth.uid
+            && (incoming().status != 'Deceased / Removed' || isGardenerOrAdmin())
+          ) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+        );
+      allow delete: if isValidId(treeId) && isAdmin();
+    }
+
+    match /careVisits/{visitId} {
+      allow get: if isValidId(visitId) && isCampusMember();
+      allow list: if isCampusMember() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(visitId)
+        && isCampusMember()
+        && isValidCareVisit(incoming())
+        && incoming().id == visitId
+        && incoming().volunteer_id == request.auth.uid
+        && incoming().createdAt == request.time
+        && (!('recorded_status' in incoming()) || incoming().recorded_status != 'Deceased / Removed' || isGardenerOrAdmin())
+        && existsAfter(/databases/$(database)/documents/trees/$(incoming().tree_id));
+      allow update, delete: if isValidId(visitId) && isAdmin();
+    }
+
+    match /growthLogs/{logId} {
+      allow get: if isValidId(logId) && isCampusMember();
+      allow list: if isCampusMember() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(logId)
+        && isCampusMember()
+        && isValidGrowthLog(incoming())
+        && incoming().id == logId
+        && incoming().recorded_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/trees/$(incoming().tree_id));
+      allow update, delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId) && isCampusMember();
+      allow list: if isCampusMember() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(photoId)
+        && isCampusMember()
+        && isValidPhoto(incoming())
+        && incoming().id == photoId
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/trees/$(incoming().tree_id));
+      allow update, delete: if isValidId(photoId) && isAdmin();
+    }
+
+    match /scheduledTasks/{taskId} {
+      allow get: if isValidId(taskId) && isCampusMember();
+      allow list: if isCampusMember() && request.query.limit is int && request.query.limit > 0 && request.query.limit <= 200;
+      allow create: if isValidId(taskId)
+        && isCampusMember()
+        && isValidScheduledTask(incoming())
+        && incoming().id == taskId
+        && incoming().created_by == request.auth.uid
+        && incoming().status == 'scheduled'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isGardenerOrAdmin() || incoming().assigned_user_id == request.auth.uid)
+        && existsAfter(/databases/$(database)/documents/trees/$(incoming().tree_id));
+      allow update: if isValidId(taskId)
+        && isCampusMember()
+        && isValidScheduledTask(incoming())
+        && incoming().id == existing().id
+        && incoming().tree_id == existing().tree_id
+        && incoming().created_by == existing().created_by
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status == 'scheduled' && (
+              // Action: Atomic completion into CareVisit
+              (
+                incoming().status == 'completed'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completed_at', 'completion_care_visit_id', 'updatedAt'])
+                && ('completion_care_visit_id' in incoming())
+                && existsAfter(/databases/$(database)/documents/careVisits/$(incoming().completion_care_visit_id))
+              ) ||
+              // Action: Cancel scheduled task (Gardeners any, Volunteers own)
+              (
+                incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelled_at', 'cancellation_reason', 'updatedAt'])
+                && ('cancellation_reason' in incoming())
+                && (isGardenerOrAdmin() || existing().assigned_user_id == request.auth.uid || existing().created_by == request.auth.uid)
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+  }
+}
