@@ -1,16 +1,16 @@
-import {
+import type {
   CareVisit,
   GrowthLog,
   ScheduledTask,
   Tree,
   User,
   Zone,
-} from '../types/tracker';
-import { getTodayISO } from './dateUtils';
+} from '../types/tracker.ts';
+import { getTodayISO } from './dateUtils.ts';
 import {
   estimateTreeEcoBenefits,
   getDaysSinceLastVisit,
-} from './ecoBenefits';
+} from './ecoBenefits.ts';
 
 const NATIVE_SPECIES = new Set([
   'Neem',

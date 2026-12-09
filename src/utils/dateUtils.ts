@@ -1,4 +1,4 @@
-import { ScheduledTask, TaskLifecycleStatus } from '../types/tracker';
+import type { ScheduledTask, TaskLifecycleStatus } from '../types/tracker.ts';
 
 function formatLocalISODate(dt: Date): string {
   const y = dt.getFullYear();

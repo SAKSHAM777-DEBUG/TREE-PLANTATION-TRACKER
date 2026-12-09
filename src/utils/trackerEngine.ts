@@ -1,5 +1,5 @@
-import { SPECIES_CATALOG } from '../data/seedData';
-import {
+import { SPECIES_CATALOG } from '../data/seedData.ts';
+import type {
   CareAction,
   CareVisit,
   GrowthLog,
@@ -10,8 +10,8 @@ import {
   TreePhoto,
   User,
   Zone,
-} from '../types/tracker';
-import { getTodayISO, isFutureDate, isValidCalendarDate } from './dateUtils';
+} from '../types/tracker.ts';
+import { getTodayISO, isFutureDate, isValidCalendarDate } from './dateUtils.ts';
 
 export interface TrackerState {
   users: User[];

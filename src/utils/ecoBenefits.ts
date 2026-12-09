@@ -1,5 +1,5 @@
-import { GrowthLog, Tree } from '../types/tracker';
-import { isValidCalendarDate } from './dateUtils';
+import type { GrowthLog, Tree } from '../types/tracker.ts';
+import { isValidCalendarDate } from './dateUtils.ts';
 
 export interface EcoBenefitEstimate {
   annualCo2Kg: number;

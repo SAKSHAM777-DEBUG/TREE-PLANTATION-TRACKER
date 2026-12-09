@@ -1,4 +1,4 @@
-import {
+import type {
   CareVisit,
   GrowthLog,
   ScheduledTask,
@@ -6,8 +6,8 @@ import {
   TreePhoto,
   User,
   Zone,
-} from '../types/tracker';
-import { addDaysISO, getTodayISO } from '../utils/dateUtils';
+} from '../types/tracker.ts';
+import { addDaysISO, getTodayISO } from '../utils/dateUtils.ts';
 
 export const GLA_CAMPUS_CENTER = {
   lat: 27.6061,

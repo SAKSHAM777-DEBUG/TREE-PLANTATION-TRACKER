@@ -4,7 +4,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { SEED_ZONES } from './src/data/seedData';
+import { SEED_ZONES } from './src/data/seedData.ts';
 import type {
   CareVisit,
   GrowthLog,
@@ -13,8 +13,9 @@ import type {
   Tree,
   TreePhoto,
   User,
-} from './src/types/tracker';
-import { computeNaacAuditSummary } from './src/utils/naacAudit';
+} from './src/types/tracker.ts';
+import { computeNaacAuditSummary } from './src/utils/naacAudit.ts';
+import type { TrackerState } from './src/utils/trackerEngine.ts';
 import {
   addGrowthRecord,
   addTreeRecord,
@@ -23,10 +24,9 @@ import {
   recordBatchCareRound,
   recordCareVisitRecord,
   scheduleTaskRecord,
-  TrackerState,
   updateTreeStatusRecord,
   verifyTrackerSnapshot,
-} from './src/utils/trackerEngine';
+} from './src/utils/trackerEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -978,7 +978,7 @@ STRICT SAFETY & ACCURACY RULES:
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*all', (_req, res) => {
+    app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);
