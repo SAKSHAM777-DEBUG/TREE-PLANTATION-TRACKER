@@ -19,6 +19,7 @@ import {
   estimateTreeEcoBenefits,
   getDaysSinceLastVisit,
 } from '../utils/ecoBenefits';
+import { computeVolunteerLeaderboard } from '../utils/leaderboardEngine';
 import { computeNaacAuditSummary } from '../utils/naacAudit';
 
 type AssistantLanguage = 'en' | 'hi';
@@ -30,7 +31,7 @@ interface AssistantHighlight {
 
 interface AssistantAction {
   buttonLabel: string;
-  view: 'trees' | 'schedule' | 'reports' | 'tree-details';
+  view: 'trees' | 'schedule' | 'reports' | 'leaderboard' | 'tree-details';
   treeId?: string;
   statusFilter?: string;
   zoneId?: string;
@@ -128,6 +129,7 @@ const COPY: Record<
       'Which trees need urgent attention or are Critical right now?',
       'Summarize survival rates and CO2 impact across all GLA campus zones.',
       'Which active trees have not had a care visit in 14+ days?',
+      'Who is leading the Eco-Club volunteer leaderboard and badges?',
       'Give me a NAAC Criterion 7.1 summary of native species and care compliance.',
     ],
     placeholder: 'Ask or tap mic about zones, tags, tasks...',
@@ -165,6 +167,7 @@ const COPY: Record<
       'अभी कौन से पेड़ Critical हैं या तुरंत देखभाल की ज़रूरत है?',
       'GLA कैंपस के सभी ज़ोन की जीवित दर और CO2 योगदान का सारांश दें।',
       'किन सक्रिय पेड़ों की देखभाल विज़िट पिछले 14 दिनों से नहीं हुई है?',
+      'Eco-Club वॉलिंटियर लीडरबोर्ड और बैज में सबसे आगे कौन है?',
       'स्वदेशी प्रजातियों और देखभाल अनुपालन की NAAC 7.1 रिपोर्ट बताएं।',
     ],
     placeholder: 'बोलें या लिखें: पेड़ टैग, ज़ोन या कार्य...',
@@ -239,6 +242,7 @@ export function FloatingReportAssistant() {
     zones,
     careVisits,
     growthLogs,
+    photos,
     scheduledTasks,
     users,
     navigate,
@@ -430,14 +434,40 @@ export function FloatingReportAssistant() {
       };
     });
 
+    const allTimeLeaderboard = computeVolunteerLeaderboard({
+      users,
+      trees,
+      careVisits,
+      growthLogs,
+      photos,
+      scheduledTasks,
+      scope: 'all-time',
+    });
+
     return {
       todayISO,
       auditSummary: audit,
       zones: zones.map((z) => ({ id: z.id, name: z.name, code: z.code })),
       trees: compactTrees,
       tasks: compactTasks,
+      leaderboardSummary: {
+        scope: 'all-time',
+        totalPoints: allTimeLeaderboard.totalPoints,
+        totalBadgesUnlocked: allTimeLeaderboard.totalBadgesUnlocked,
+        topContributors: allTimeLeaderboard.entries.slice(0, 8).map((e) => ({
+          rank: e.rank,
+          name: e.user.name,
+          role: e.user.role,
+          points: e.points,
+          tier: e.tier.label,
+          treesPlanted: e.treesPlanted,
+          careVisits: e.careVisits,
+          growthLogs: e.growthLogs,
+          unlockedBadges: e.badges.filter((b) => b.unlocked).map((b) => b.title),
+        })),
+      },
     };
-  }, [campusName, trees, zones, careVisits, growthLogs, scheduledTasks, users]);
+  }, [campusName, trees, zones, careVisits, growthLogs, photos, scheduledTasks, users]);
 
   const handleApplyAction = (action: AssistantAction) => {
     const nonce = Date.now();
@@ -448,6 +478,11 @@ export function FloatingReportAssistant() {
     }
     if (action.view === 'reports') {
       navigate({ name: 'reports' });
+      setOpen(false);
+      return;
+    }
+    if (action.view === 'leaderboard') {
+      navigate({ name: 'leaderboard' });
       setOpen(false);
       return;
     }

@@ -152,10 +152,11 @@ export function CompleteTaskModal({ task, onClose }: CompleteTaskModalProps) {
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)]"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-55"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              <span>Confirm Completion</span>
+              <span>{submitting ? 'Completing...' : 'Confirm Completion'}</span>
             </button>
           </div>
         </form>

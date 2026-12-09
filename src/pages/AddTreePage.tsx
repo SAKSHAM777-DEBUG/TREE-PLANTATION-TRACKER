@@ -68,6 +68,7 @@ export function AddTreePage() {
   const [photoCaption, setPhotoCaption] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [duplicateAlert, setDuplicateAlert] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
@@ -375,9 +376,11 @@ export function AddTreePage() {
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      setFormError(null);
       return;
     }
 
+    setFormError(null);
     setSubmitting(true);
     try {
       const res = await addTree({
@@ -403,6 +406,11 @@ export function AddTreePage() {
         if (res.field) {
           setFieldErrors({ [res.field]: res.error || 'Invalid input.' });
           if (res.field === 'tag') setDuplicateAlert(res.error || null);
+          if (res.field === 'photo_data_url' || res.field === 'status') {
+            setFormError(res.error || 'Invalid input.');
+          }
+        } else {
+          setFormError(res.error || 'Could not register tree. Please check your entries.');
         }
         return;
       }
@@ -445,6 +453,17 @@ export function AddTreePage() {
               {duplicateAlert} All your other entered details have been preserved—please update the Physical Tag field.
             </p>
           </div>
+        </div>
+      )}
+
+      {/* General / Permission Submission Banner */}
+      {formError && !duplicateAlert && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/60 px-4 py-3.5 text-sm text-red-900 dark:text-red-200"
+        >
+          <AlertOctagon className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="font-medium">{formError}</p>
         </div>
       )}
 
@@ -840,10 +859,11 @@ export function AddTreePage() {
           </button>
           <button
             type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] transition-colors"
+            disabled={submitting}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-55 transition-colors"
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            <span>Register Tree</span>
+            <span>{submitting ? 'Registering Tree...' : 'Register Tree'}</span>
           </button>
         </div>
       </form>

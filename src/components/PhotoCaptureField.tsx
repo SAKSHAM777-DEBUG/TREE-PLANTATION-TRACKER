@@ -137,6 +137,9 @@ async function compressImageToSafeDataUrl(
     { maxDim: 512, quality: 0.52 },
     { maxDim: 440, quality: 0.45 },
     { maxDim: 360, quality: 0.38 },
+    { maxDim: 280, quality: 0.35 },
+    { maxDim: 220, quality: 0.28 },
+    { maxDim: 160, quality: 0.25 },
   ];
 
   for (const { maxDim, quality } of attempts) {
@@ -153,14 +156,7 @@ async function compressImageToSafeDataUrl(
     }
   }
 
-  const fallbackScale = Math.min(1, 280 / Math.max(sourceWidth, sourceHeight));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(sourceWidth * fallbackScale));
-  canvas.height = Math.max(1, Math.round(sourceHeight * fallbackScale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas unavailable');
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.35);
+  throw new Error('Image exceeds maximum compressed upload limit.');
 }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -614,9 +614,10 @@ export function TreeDetailsPage({ treeId }: { treeId: string }) {
               <div className="flex items-center justify-end">
                 <button
                   type="submit"
-                  className="rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] transition-colors"
+                  disabled={visitSubmitting}
+                  className="rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-55 transition-colors"
                 >
-                  Save Care Visit
+                  {visitSubmitting ? 'Saving Care Visit...' : 'Save Care Visit'}
                 </button>
               </div>
             </form>
@@ -771,10 +772,10 @@ export function TreeDetailsPage({ treeId }: { treeId: string }) {
                 />
                 <button
                   type="submit"
-                  disabled={isDeceased}
+                  disabled={isDeceased || growthSubmitting}
                   className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
                 >
-                  Log Growth
+                  {growthSubmitting ? 'Logging...' : 'Log Growth'}
                 </button>
               </div>
             </form>

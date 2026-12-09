@@ -100,9 +100,10 @@ export function CancelTaskModal({ task, onClose }: CancelTaskModalProps) {
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white hover:bg-red-800 whitespace-nowrap"
+              disabled={submitting}
+              className="rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-55 whitespace-nowrap"
             >
-              Confirm Cancellation
+              {submitting ? 'Cancelling...' : 'Confirm Cancellation'}
             </button>
           </div>
         </form>

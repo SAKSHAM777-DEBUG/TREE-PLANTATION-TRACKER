@@ -104,6 +104,14 @@ export function BatchQrPrintModal({
     setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const getZoneName = (zoneId: string) =>
     zones.find((z) => z.id === zoneId)?.name || 'GLA Campus';
 
@@ -113,9 +121,13 @@ export function BatchQrPrintModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="batch-qr-title"
+      onClick={onClose}
     >
       {/* Interactive Screen Configuration Modal */}
-      <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden print:hidden">
+      <div
+        className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden print:hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <QrCode className="h-5 w-5 text-[var(--accent-text)] shrink-0" aria-hidden="true" />

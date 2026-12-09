@@ -630,5 +630,47 @@ test('TC-10: Weatherproof QR tag builder generates direct scan URLs and safe pri
   assert.equal(svg.includes('stroke-dasharray="6 4"'), true);
 });
 
+test('TC-11: Engine mutations and verifyTrackerSnapshot reject malformed/partial payloads cleanly without throwing', () => {
+  const state = createFreshState('user-aarav');
+
+  const emptyTree = addTreeRecord(state, {} as never);
+  assert.equal(emptyTree.ok, false);
+  assert.equal(emptyTree.httpStatus, 400);
+
+  const emptyVisit = recordCareVisitRecord(state, {} as never);
+  assert.equal(emptyVisit.ok, false);
+  assert.equal(emptyVisit.httpStatus, 404);
+
+  const emptyBatch = recordBatchCareRound(state, {} as never);
+  assert.equal(emptyBatch.ok, false);
+  assert.equal(emptyBatch.httpStatus, 400);
+
+  const emptyGrowth = addGrowthRecord(state, {} as never);
+  assert.equal(emptyGrowth.ok, false);
+  assert.equal(emptyGrowth.httpStatus, 404);
+
+  const emptySchedule = scheduleTaskRecord(state, {} as never);
+  assert.equal(emptySchedule.ok, false);
+  assert.equal(emptySchedule.httpStatus, 400);
+
+  const emptyComplete = completeTaskRecord(state, {} as never);
+  assert.equal(emptyComplete.ok, false);
+  assert.equal(emptyComplete.httpStatus, 404);
+
+  const emptyCancel = cancelTaskRecord(state, '', '');
+  assert.equal(emptyCancel.ok, false);
+  assert.equal(emptyCancel.httpStatus, 404);
+
+  const dirtyVerify = verifyTrackerSnapshot({
+    trees: [null as never, {} as never],
+    careVisits: [null as never],
+    growthLogs: [null as never],
+    photos: [null as never],
+    scheduledTasks: [null as never],
+  });
+  assert.equal(dirtyVerify.valid, false);
+  assert.ok(dirtyVerify.issues.some((i) => i.code === 'INVALID_RECORD'));
+});
+
 
 

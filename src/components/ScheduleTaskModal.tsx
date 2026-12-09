@@ -234,9 +234,10 @@ export function ScheduleTaskModal({
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)]"
+              disabled={submitting}
+              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-55"
             >
-              Create Scheduled Task
+              {submitting ? 'Scheduling...' : 'Create Scheduled Task'}
             </button>
           </div>
         </form>

@@ -173,7 +173,14 @@ export function addTreeRecord(
   input: AddTreeInput
 ): EngineResult<Tree> {
   const currentUser = getActiveUser(state);
-  const normalizedTag = input.tag.trim().toUpperCase();
+  const normalizedTag =
+    typeof input?.tag === 'string' ? input.tag.trim().toUpperCase() : '';
+  const speciesStr =
+    typeof input?.species === 'string' ? input.species.trim() : '';
+  const zoneIdStr =
+    typeof input?.zone_id === 'string' ? input.zone_id.trim() : '';
+  const plantedOnStr =
+    typeof input?.planted_on === 'string' ? input.planted_on.trim() : '';
 
   if (!normalizedTag) {
     return {
@@ -204,7 +211,7 @@ export function addTreeRecord(
       error: `Physical tag "${normalizedTag}" already exists in the campus register.`,
     };
   }
-  if (!input.species.trim()) {
+  if (!speciesStr) {
     return {
       ok: false,
       httpStatus: 400,
@@ -212,7 +219,7 @@ export function addTreeRecord(
       error: 'Species is required.',
     };
   }
-  if (!input.zone_id) {
+  if (!zoneIdStr) {
     return {
       ok: false,
       httpStatus: 400,
@@ -220,7 +227,7 @@ export function addTreeRecord(
       error: 'Campus zone is required.',
     };
   }
-  if (!isValidCalendarDate(input.planted_on) || isFutureDate(input.planted_on)) {
+  if (!isValidCalendarDate(plantedOnStr) || isFutureDate(plantedOnStr)) {
     return {
       ok: false,
       httpStatus: 400,
@@ -307,28 +314,30 @@ export function addTreeRecord(
 
   const nowISO = new Date().toISOString();
   const speciesMeta = SPECIES_CATALOG.find(
-    (s) => s.common.toLowerCase() === input.species.trim().toLowerCase()
+    (s) => s.common.toLowerCase() === speciesStr.toLowerCase()
   );
-  const zone = state.zones.find((z) => z.id === input.zone_id);
+  const zone = state.zones.find((z) => z.id === zoneIdStr);
   const treeId = nextUid('tree');
 
   const safeMapX = Math.min(98, Math.max(2, Number(input.map_x) || 50));
   const safeMapY = Math.min(98, Math.max(2, Number(input.map_y) || 50));
   const defaultLat = zone?.center.lat ?? 27.6061;
   const defaultLng = zone?.center.lng ?? 77.5944;
+  const locationStr =
+    typeof input.location === 'string' ? input.location.trim() : '';
 
   const newTree: Tree = {
     id: treeId,
     tag: normalizedTag,
-    species: input.species.trim().slice(0, 80),
+    species: speciesStr.slice(0, 80),
     botanical_name: (
-      input.botanical_name?.trim() ||
+      (typeof input.botanical_name === 'string' ? input.botanical_name.trim() : '') ||
       speciesMeta?.botanical ||
       'Campus Species'
     ).slice(0, 120),
-    zone_id: input.zone_id,
+    zone_id: zoneIdStr,
     location: (
-      input.location.trim() || `${zone?.name || 'Campus'} · Registered Spot`
+      locationStr || `${zone?.name || 'Campus'} · Registered Spot`
     ).slice(0, 180),
     map_x: safeMapX,
     map_y: safeMapY,
@@ -340,7 +349,7 @@ export function addTreeRecord(
       typeof input.lng === 'number' && Number.isFinite(input.lng)
         ? Number(input.lng.toFixed(6))
         : Number((defaultLng + (safeMapX - 50) * 0.000024).toFixed(6)),
-    planted_on: input.planted_on,
+    planted_on: plantedOnStr,
     status: input.status,
     status_updated_at: nowISO,
     status_updated_by: currentUser.id,
@@ -353,7 +362,7 @@ export function addTreeRecord(
     id: nextUid('visit'),
     tree_id: treeId,
     volunteer_id: currentUser.id,
-    date: input.planted_on,
+    date: plantedOnStr,
     action: 'Status Update',
     note: `Tree ${normalizedTag} registered in ${zone?.name || 'campus'} with initial status ${input.status}.`.slice(
       0,
@@ -369,7 +378,7 @@ export function addTreeRecord(
       id: nextUid('growth'),
       tree_id: treeId,
       recorded_by: currentUser.id,
-      date: input.planted_on,
+      date: plantedOnStr,
       height_cm: input.initial_height_cm,
       trunk_diameter_cm: input.initial_trunk_cm,
       notes: 'Initial baseline measurement at registration.',
@@ -384,10 +393,10 @@ export function addTreeRecord(
       tree_id: treeId,
       care_visit_id: initialVisit.id,
       uploaded_by: currentUser.id,
-      date: input.planted_on,
+      date: plantedOnStr,
       storage_path: input.photo_data_url,
       caption: (
-        input.photo_caption?.trim() ||
+        (typeof input.photo_caption === 'string' ? input.photo_caption.trim() : '') ||
         `Initial registration photo · ${normalizedTag}`
       ).slice(0, 240),
       created_at: nowISO,
@@ -439,7 +448,7 @@ export function updateTreeStatusRecord(
     };
   }
 
-  const trimmedNote = note.trim();
+  const trimmedNote = typeof note === 'string' ? note.trim() : '';
   if (trimmedNote.length < 3) {
     return {
       ok: false,
@@ -515,7 +524,7 @@ export function recordCareVisitRecord(
       error: 'Valid care action is required.',
     };
   }
-  const trimmedNote = input.note.trim();
+  const trimmedNote = typeof input?.note === 'string' ? input.note.trim() : '';
   if (trimmedNote.length < 3) {
     return {
       ok: false,
@@ -618,7 +627,8 @@ export function recordBatchCareRound(
   input: BatchCareInput
 ): EngineResult<number> {
   const currentUser = getActiveUser(state);
-  if (input.tree_ids.length === 0) {
+  const treeIds = Array.isArray(input?.tree_ids) ? input.tree_ids : [];
+  if (treeIds.length === 0) {
     return {
       ok: false,
       httpStatus: 400,
@@ -633,7 +643,7 @@ export function recordBatchCareRound(
       error: 'Field round date must be valid and not in the future.',
     };
   }
-  const trimmedNote = input.note.trim();
+  const trimmedNote = typeof input?.note === 'string' ? input.note.trim() : '';
   if (trimmedNote.length < 3) {
     return {
       ok: false,
@@ -644,7 +654,7 @@ export function recordBatchCareRound(
   }
 
   const targetTrees = state.trees.filter(
-    (t) => input.tree_ids.includes(t.id) && t.status !== 'Deceased / Removed'
+    (t) => treeIds.includes(t.id) && t.status !== 'Deceased / Removed'
   );
   if (targetTrees.length === 0) {
     return {
@@ -780,7 +790,10 @@ export function addGrowthRecord(
       input.canopy_spread_cm !== undefined
         ? Number(input.canopy_spread_cm)
         : undefined,
-    notes: input.notes?.trim() ? input.notes.trim().slice(0, 400) : undefined,
+    notes:
+      typeof input.notes === 'string' && input.notes.trim()
+        ? input.notes.trim().slice(0, 400)
+        : undefined,
     created_at: nowISO,
   };
 
@@ -834,6 +847,17 @@ export function scheduleTaskRecord(
     };
   }
   if (
+    typeof input.assigned_user_id !== 'string' ||
+    !input.assigned_user_id.trim()
+  ) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'assigned_user_id',
+      error: 'Please select a valid team member.',
+    };
+  }
+  if (
     currentUser.role === 'volunteer' &&
     input.assigned_user_id !== currentUser.id
   ) {
@@ -854,7 +878,10 @@ export function scheduleTaskRecord(
     assigned_user_id:
       currentUser.role === 'volunteer' ? currentUser.id : input.assigned_user_id,
     status: 'scheduled',
-    notes: input.notes?.trim() ? input.notes.trim().slice(0, 500) : undefined,
+    notes:
+      typeof input.notes === 'string' && input.notes.trim()
+        ? input.notes.trim().slice(0, 500)
+        : undefined,
     created_by: currentUser.id,
     created_at: nowISO,
   };
@@ -887,7 +914,7 @@ export function completeTaskRecord(
   const tree = state.trees.find((t) => t.id === task.tree_id);
   if (!tree) return { ok: false, httpStatus: 404, error: 'Associated tree not found.' };
 
-  const trimmedNote = input.note.trim();
+  const trimmedNote = typeof input?.note === 'string' ? input.note.trim() : '';
   if (trimmedNote.length < 3) {
     return {
       ok: false,
@@ -1022,7 +1049,7 @@ export function cancelTaskRecord(
     };
   }
 
-  const trimmedReason = reason.trim();
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
   if (trimmedReason.length < 3) {
     return {
       ok: false,
@@ -1081,45 +1108,63 @@ export function verifyTrackerSnapshot(input: {
   const issues: SnapshotIssue[] = [];
   const treeMap = new Map<string, Tree>();
   const seenTags = new Map<string, string>();
+  const trees = Array.isArray(input.trees) ? input.trees : [];
+  const careVisits = Array.isArray(input.careVisits) ? input.careVisits : [];
+  const growthLogs = Array.isArray(input.growthLogs) ? input.growthLogs : [];
+  const photos = Array.isArray(input.photos) ? input.photos : [];
+  const scheduledTasks = Array.isArray(input.scheduledTasks) ? input.scheduledTasks : [];
 
-  for (const tree of input.trees) {
-    treeMap.set(tree.id, tree);
-    const normalizedTag = (tree.tag || '').trim().toUpperCase();
+  for (let i = 0; i < trees.length; i++) {
+    const tree = trees[i];
+    if (!tree || typeof tree !== 'object') {
+      issues.push({
+        collection: 'trees',
+        recordId: `index-${i}`,
+        code: 'INVALID_RECORD',
+        message: `Tree record at index ${i} is not a valid object.`,
+      });
+      continue;
+    }
+    const treeId = typeof tree.id === 'string' && tree.id.trim() ? tree.id : `index-${i}`;
+    treeMap.set(treeId, tree);
+    const rawTag = typeof tree.tag === 'string' ? tree.tag : '';
+    const normalizedTag = rawTag.trim().toUpperCase();
     if (!normalizedTag || !/^[A-Z0-9-]{2,40}$/.test(normalizedTag)) {
       issues.push({
         collection: 'trees',
-        recordId: tree.id,
+        recordId: treeId,
         code: 'INVALID_TAG',
-        message: `Tree ${tree.id} has an invalid physical tag "${tree.tag}".`,
+        message: `Tree ${treeId} has an invalid physical tag "${rawTag}".`,
       });
     } else {
       const existingOwner = seenTags.get(normalizedTag);
       if (existingOwner) {
         issues.push({
           collection: 'trees',
-          recordId: tree.id,
+          recordId: treeId,
           code: 'DUPLICATE_TAG',
           message: `Duplicate physical tag "${normalizedTag}" shared with tree ${existingOwner}.`,
         });
       } else {
-        seenTags.set(normalizedTag, tree.id);
+        seenTags.set(normalizedTag, treeId);
       }
     }
 
-    if (!isValidCalendarDate(tree.planted_on) || isFutureDate(tree.planted_on)) {
+    const plantedOn = typeof tree.planted_on === 'string' ? tree.planted_on : '';
+    if (!isValidCalendarDate(plantedOn) || isFutureDate(plantedOn)) {
       issues.push({
         collection: 'trees',
-        recordId: tree.id,
+        recordId: treeId,
         code: 'INVALID_PLANTED_DATE',
-        message: `Tree ${tree.tag || tree.id} has invalid or future plantation date "${tree.planted_on}".`,
+        message: `Tree ${rawTag || treeId} has invalid or future plantation date "${plantedOn}".`,
       });
     }
-    if (!VALID_SURVIVAL_STATUSES.has(tree.status)) {
+    if (typeof tree.status !== 'string' || !VALID_SURVIVAL_STATUSES.has(tree.status)) {
       issues.push({
         collection: 'trees',
-        recordId: tree.id,
+        recordId: treeId,
         code: 'INVALID_STATUS',
-        message: `Tree ${tree.tag || tree.id} has unsupported status "${tree.status}".`,
+        message: `Tree ${rawTag || treeId} has unsupported status "${String(tree.status ?? '')}".`,
       });
     }
     if (
@@ -1132,105 +1177,151 @@ export function verifyTrackerSnapshot(input: {
     ) {
       issues.push({
         collection: 'trees',
-        recordId: tree.id,
+        recordId: treeId,
         code: 'INVALID_COORDS',
-        message: `Tree ${tree.tag || tree.id} has out-of-range GPS coordinates.`,
+        message: `Tree ${rawTag || treeId} has out-of-range GPS coordinates.`,
       });
     }
   }
 
-  for (const visit of input.careVisits) {
-    if (!treeMap.has(visit.tree_id)) {
+  for (let i = 0; i < careVisits.length; i++) {
+    const visit = careVisits[i];
+    if (!visit || typeof visit !== 'object') {
       issues.push({
         collection: 'careVisits',
-        recordId: visit.id,
+        recordId: `index-${i}`,
+        code: 'INVALID_RECORD',
+        message: `Care visit record at index ${i} is not a valid object.`,
+      });
+      continue;
+    }
+    const visitId = typeof visit.id === 'string' && visit.id.trim() ? visit.id : `index-${i}`;
+    if (typeof visit.tree_id !== 'string' || !treeMap.has(visit.tree_id)) {
+      issues.push({
+        collection: 'careVisits',
+        recordId: visitId,
         code: 'ORPHAN_CARE_VISIT',
-        message: `Care visit ${visit.id} references missing tree ${visit.tree_id}.`,
+        message: `Care visit ${visitId} references missing tree ${String(visit.tree_id ?? '')}.`,
       });
     }
-    if (!isValidCalendarDate(visit.date) || isFutureDate(visit.date)) {
+    const visitDate = typeof visit.date === 'string' ? visit.date : '';
+    if (!isValidCalendarDate(visitDate) || isFutureDate(visitDate)) {
       issues.push({
         collection: 'careVisits',
-        recordId: visit.id,
+        recordId: visitId,
         code: 'INVALID_VISIT_DATE',
-        message: `Care visit ${visit.id} has invalid or future date "${visit.date}".`,
+        message: `Care visit ${visitId} has invalid or future date "${visitDate}".`,
       });
     }
-    if (!visit.note || visit.note.trim().length < 3 || visit.note.length > 1000) {
+    if (typeof visit.note !== 'string' || visit.note.trim().length < 3 || visit.note.length > 1000) {
       issues.push({
         collection: 'careVisits',
-        recordId: visit.id,
+        recordId: visitId,
         code: 'INVALID_VISIT_NOTE',
-        message: `Care visit ${visit.id} note length violates schema bounds (3–1000 chars).`,
+        message: `Care visit ${visitId} note length violates schema bounds (3–1000 chars).`,
       });
     }
   }
 
-  for (const log of input.growthLogs) {
-    if (!treeMap.has(log.tree_id)) {
+  for (let i = 0; i < growthLogs.length; i++) {
+    const log = growthLogs[i];
+    if (!log || typeof log !== 'object') {
       issues.push({
         collection: 'growthLogs',
-        recordId: log.id,
+        recordId: `index-${i}`,
+        code: 'INVALID_RECORD',
+        message: `Growth log record at index ${i} is not a valid object.`,
+      });
+      continue;
+    }
+    const logId = typeof log.id === 'string' && log.id.trim() ? log.id : `index-${i}`;
+    if (typeof log.tree_id !== 'string' || !treeMap.has(log.tree_id)) {
+      issues.push({
+        collection: 'growthLogs',
+        recordId: logId,
         code: 'ORPHAN_GROWTH_LOG',
-        message: `Growth log ${log.id} references missing tree ${log.tree_id}.`,
+        message: `Growth log ${logId} references missing tree ${String(log.tree_id ?? '')}.`,
       });
     }
     if (!Number.isFinite(log.height_cm) || log.height_cm < 1 || log.height_cm > 5000) {
       issues.push({
         collection: 'growthLogs',
-        recordId: log.id,
+        recordId: logId,
         code: 'INVALID_HEIGHT',
-        message: `Growth log ${log.id} height (${log.height_cm} cm) is out of range (1–5000 cm).`,
+        message: `Growth log ${logId} height (${String(log.height_cm ?? '')} cm) is out of range (1–5000 cm).`,
       });
     }
   }
 
-  for (const photo of input.photos) {
-    if (!treeMap.has(photo.tree_id)) {
+  for (let i = 0; i < photos.length; i++) {
+    const photo = photos[i];
+    if (!photo || typeof photo !== 'object') {
       issues.push({
         collection: 'photos',
-        recordId: photo.id,
+        recordId: `index-${i}`,
+        code: 'INVALID_RECORD',
+        message: `Photo record at index ${i} is not a valid object.`,
+      });
+      continue;
+    }
+    const photoId = typeof photo.id === 'string' && photo.id.trim() ? photo.id : `index-${i}`;
+    if (typeof photo.tree_id !== 'string' || !treeMap.has(photo.tree_id)) {
+      issues.push({
+        collection: 'photos',
+        recordId: photoId,
         code: 'ORPHAN_PHOTO',
-        message: `Photo ${photo.id} references missing tree ${photo.tree_id}.`,
+        message: `Photo ${photoId} references missing tree ${String(photo.tree_id ?? '')}.`,
       });
     }
-    const photoCheck = validatePhotoStoragePath(photo.storage_path);
-    if (!photoCheck.ok || !photo.storage_path) {
+    const storagePath = typeof photo.storage_path === 'string' ? photo.storage_path : '';
+    const photoCheck = validatePhotoStoragePath(storagePath);
+    if (!photoCheck.ok || !storagePath) {
       issues.push({
         collection: 'photos',
-        recordId: photo.id,
+        recordId: photoId,
         code: 'INVALID_PHOTO_PAYLOAD',
-        message: photoCheck.error || `Photo ${photo.id} has empty or oversized storage path.`,
+        message: photoCheck.error || `Photo ${photoId} has empty or oversized storage path.`,
       });
     }
   }
 
-  for (const task of input.scheduledTasks) {
-    if (!treeMap.has(task.tree_id)) {
+  for (let i = 0; i < scheduledTasks.length; i++) {
+    const task = scheduledTasks[i];
+    if (!task || typeof task !== 'object') {
       issues.push({
         collection: 'scheduledTasks',
-        recordId: task.id,
+        recordId: `index-${i}`,
+        code: 'INVALID_RECORD',
+        message: `Scheduled task record at index ${i} is not a valid object.`,
+      });
+      continue;
+    }
+    const taskId = typeof task.id === 'string' && task.id.trim() ? task.id : `index-${i}`;
+    if (typeof task.tree_id !== 'string' || !treeMap.has(task.tree_id)) {
+      issues.push({
+        collection: 'scheduledTasks',
+        recordId: taskId,
         code: 'ORPHAN_TASK',
-        message: `Scheduled task ${task.id} references missing tree ${task.tree_id}.`,
+        message: `Scheduled task ${taskId} references missing tree ${String(task.tree_id ?? '')}.`,
       });
     }
-    if (task.status === 'completed' && !task.completion_care_visit_id) {
+    if (task.status === 'completed' && (typeof task.completion_care_visit_id !== 'string' || !task.completion_care_visit_id.trim())) {
       issues.push({
         collection: 'scheduledTasks',
-        recordId: task.id,
+        recordId: taskId,
         code: 'TASK_MISSING_VISIT_LINK',
-        message: `Completed task ${task.id} is missing completion_care_visit_id.`,
+        message: `Completed task ${taskId} is missing completion_care_visit_id.`,
       });
     }
     if (
       task.status === 'cancelled' &&
-      (!task.cancellation_reason || task.cancellation_reason.trim().length < 3)
+      (typeof task.cancellation_reason !== 'string' || task.cancellation_reason.trim().length < 3)
     ) {
       issues.push({
         collection: 'scheduledTasks',
-        recordId: task.id,
+        recordId: taskId,
         code: 'TASK_MISSING_CANCEL_REASON',
-        message: `Cancelled task ${task.id} is missing a valid cancellation_reason.`,
+        message: `Cancelled task ${taskId} is missing a valid cancellation_reason.`,
       });
     }
   }
@@ -1238,11 +1329,11 @@ export function verifyTrackerSnapshot(input: {
   return {
     valid: issues.length === 0,
     counts: {
-      trees: input.trees.length,
-      careVisits: input.careVisits.length,
-      growthLogs: input.growthLogs.length,
-      photos: input.photos.length,
-      scheduledTasks: input.scheduledTasks.length,
+      trees: trees.length,
+      careVisits: careVisits.length,
+      growthLogs: growthLogs.length,
+      photos: photos.length,
+      scheduledTasks: scheduledTasks.length,
     },
     issues,
   };

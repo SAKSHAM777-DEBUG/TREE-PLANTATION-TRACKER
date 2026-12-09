@@ -131,7 +131,7 @@ export function computeNaacAuditSummary(params: {
     { planted: number; active: number; healthy: number }
   >();
   for (const t of trees) {
-    const yr = t.planted_on.slice(0, 4) || 'Unknown';
+    const yr = typeof t.planted_on === 'string' && t.planted_on.length >= 4 ? t.planted_on.slice(0, 4) : 'Unknown';
     const curr = cohortMap.get(yr) || { planted: 0, active: 0, healthy: 0 };
     curr.planted += 1;
     if (t.status !== 'Deceased / Removed') curr.active += 1;

@@ -39,6 +39,14 @@ export function TreeQrTagModal({ tree, zone, onClose }: TreeQrTagModalProps) {
     };
   }, [targetUrl]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const handleDownloadBadgeSvg = () => {
     if (!qrSvg) return;
     const badgeSvg = buildWeatherproofTagSvg({ tree, zone, qrSvg });
@@ -63,12 +71,35 @@ export function TreeQrTagModal({ tree, zone, onClose }: TreeQrTagModalProps) {
   };
 
   const handleCopyScanUrl = async () => {
+    let copiedOk = false;
     try {
-      await navigator.clipboard.writeText(targetUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(targetUrl);
+        copiedOk = true;
+      }
+    } catch {
+      copiedOk = false;
+    }
+
+    if (!copiedOk && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = targetUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copiedOk = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copiedOk = false;
+      }
+    }
+
+    if (copiedOk) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
     }
   };
 
@@ -78,8 +109,12 @@ export function TreeQrTagModal({ tree, zone, onClose }: TreeQrTagModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="qr-modal-title"
+      onClick={onClose}
     >
-      <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] shadow-xl max-w-md w-full overflow-hidden print:border-0 print:shadow-none print:max-w-sm print:mx-auto">
+      <div
+        className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] shadow-xl max-w-md w-full overflow-hidden print:border-0 print:shadow-none print:max-w-sm print:mx-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)] print:hidden">
           <div className="flex items-center gap-2">
             <QrCode className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />

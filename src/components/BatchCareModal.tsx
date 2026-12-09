@@ -187,11 +187,15 @@ export function BatchCareModal({
             </button>
             <button
               type="submit"
-              disabled={activeTrees.length === 0}
+              disabled={activeTrees.length === 0 || submitting}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 whitespace-nowrap"
             >
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Log Care for {activeTrees.length} Trees</span>
+              <span>
+                {submitting
+                  ? 'Logging Care...'
+                  : `Log Care for ${activeTrees.length} Trees`}
+              </span>
             </button>
           </div>
         </form>

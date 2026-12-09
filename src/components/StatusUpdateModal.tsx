@@ -142,9 +142,10 @@ export function StatusUpdateModal({ tree, onClose }: StatusUpdateModalProps) {
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)]"
+              disabled={submitting}
+              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-55"
             >
-              Save Status Update
+              {submitting ? 'Saving...' : 'Save Status Update'}
             </button>
           </div>
         </form>

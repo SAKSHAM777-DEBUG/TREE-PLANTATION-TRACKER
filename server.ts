@@ -221,26 +221,34 @@ async function startServer() {
     };
 
     const rawUsers = Array.isArray(body.snapshot?.users)
-      ? (body.snapshot.users as User[])
+      ? (body.snapshot.users as User[]).filter(
+          (u): u is User =>
+            Boolean(u && typeof u === 'object' && typeof u.id === 'string')
+        )
       : [];
-    const users = rawUsers.some((u) => u && u.id === actorId)
-      ? rawUsers
-      : [actorUser, ...rawUsers];
+    const users = [actorUser, ...rawUsers.filter((u) => u.id !== actorId)];
 
     const state: TrackerState = {
       users,
       zones:
         Array.isArray(body.snapshot?.zones) && body.snapshot.zones.length > 0
-          ? (body.snapshot.zones as typeof SEED_ZONES)
+          ? (body.snapshot.zones as typeof SEED_ZONES).filter(
+              (z): z is (typeof SEED_ZONES)[number] => Boolean(z && typeof z === 'object')
+            )
           : SEED_ZONES,
       trees: Array.isArray(body.snapshot?.trees)
-        ? (body.snapshot.trees as Tree[])
+        ? (body.snapshot.trees as Tree[]).filter(
+            (t): t is Tree => Boolean(t && typeof t === 'object' && typeof t.id === 'string')
+          )
         : [],
       careVisits: [],
       growthLogs: [],
       photos: [],
       scheduledTasks: Array.isArray(body.snapshot?.scheduledTasks)
-        ? (body.snapshot.scheduledTasks as ScheduledTask[])
+        ? (body.snapshot.scheduledTasks as ScheduledTask[]).filter(
+            (s): s is ScheduledTask =>
+              Boolean(s && typeof s === 'object' && typeof s.id === 'string')
+          )
         : [],
       activeUserId: actorId,
     };
@@ -334,6 +342,23 @@ async function startServer() {
         ok: false,
         error:
           'Saved record arrays (trees, careVisits, growthLogs, photos, scheduledTasks) are required.',
+      });
+      return;
+    }
+
+    const isPlainRecordArray = (arr: unknown[]) =>
+      arr.every((item) => Boolean(item && typeof item === 'object' && !Array.isArray(item)));
+
+    if (
+      !isPlainRecordArray(body.trees) ||
+      !isPlainRecordArray(body.careVisits) ||
+      !isPlainRecordArray(body.growthLogs) ||
+      !isPlainRecordArray(body.photos) ||
+      !isPlainRecordArray(body.scheduledTasks)
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: 'Each item in saved record arrays must be a valid JSON object.',
       });
       return;
     }
@@ -527,6 +552,7 @@ STRICT GROUNDING RULES:
    - Use view = "schedule" with optional taskStatusFilter ("all" | "open" | "scheduled" | "overdue" | "completed" | "cancelled") or zoneId (omit if all zones).
    - Use view = "tree-details" with exact treeId from campusContext.trees when the user asks about a single specific tree.
    - Use view = "reports" when the user asks for NAAC/ESG audit exports or campus-wide analytics.
+   - Use view = "leaderboard" when the user asks about top Eco-Club volunteers, campus gardeners ranking, Eco Points, or monthly achievement badges.
    - NEVER output placeholder strings like "all", "none", or "placeholder" in optional fields — simply omit optional fields that do not apply.
 5. Never recommend restricted chemical pesticides or claim lab-confirmed botanical diagnoses.
 ${languageDirective}`;
@@ -607,7 +633,7 @@ ${languageDirective}`;
                       view: {
                         type: Type.STRING,
                         description:
-                          'One of: trees, schedule, reports, tree-details',
+                          'One of: trees, schedule, reports, leaderboard, tree-details',
                       },
                       treeId: { type: Type.STRING },
                       statusFilter: { type: Type.STRING },
@@ -633,7 +659,13 @@ ${languageDirective}`;
         suggestedActions?: Array<Record<string, unknown>>;
       };
 
-      const validActionViews = new Set(['trees', 'schedule', 'reports', 'tree-details']);
+      const validActionViews = new Set([
+        'trees',
+        'schedule',
+        'reports',
+        'leaderboard',
+        'tree-details',
+      ]);
       const validStatuses = new Set([
         'Healthy',
         'Needs Attention',
@@ -967,6 +999,31 @@ STRICT SAFETY & ACCURACY RULES:
       res.status(mapped.status).json({ error: mapped.error });
     }
   });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(400).json({
+          ok: false,
+          error:
+            err instanceof Error && err.message
+              ? err.message
+              : 'Malformed API request payload.',
+        });
+        return;
+      }
+      next(err);
+    }
+  );
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
