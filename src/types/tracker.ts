@@ -178,4 +178,5 @@ export type AppRoute =
   | { name: 'add-tree' }
   | { name: 'tree-details'; treeId: string }
   | { name: 'schedule'; preset?: ScheduleFilterPreset }
-  | { name: 'reports' };
+  | { name: 'reports' }
+  | { name: 'leaderboard' };

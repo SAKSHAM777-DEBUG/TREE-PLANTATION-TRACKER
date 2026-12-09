@@ -154,6 +154,7 @@ function parseHashToRoute(hash: string): AppRoute {
   if (clean === '/trees/new') return { name: 'add-tree' };
   if (clean === '/schedule') return { name: 'schedule' };
   if (clean === '/reports') return { name: 'reports' };
+  if (clean === '/leaderboard') return { name: 'leaderboard' };
   if (clean.startsWith('/trees/')) {
     const id = decodeURIComponent(clean.slice('/trees/'.length));
     if (id) return { name: 'tree-details', treeId: id };
@@ -173,6 +174,8 @@ function routeToHash(route: AppRoute): string {
       return '#/schedule';
     case 'reports':
       return '#/reports';
+    case 'leaderboard':
+      return '#/leaderboard';
   }
 }
 

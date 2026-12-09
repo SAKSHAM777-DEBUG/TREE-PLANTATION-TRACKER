@@ -7,6 +7,7 @@ import {
   Droplets,
   Filter,
   Plus,
+  QrCode,
   RotateCcw,
   Ruler,
   Search,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BatchCareModal } from '../components/BatchCareModal';
+import { BatchQrPrintModal } from '../components/BatchQrPrintModal';
 import { CampusMap } from '../components/CampusMap';
 import { SurvivalStatusBadge } from '../components/StatusBadge';
 import { useTracker } from '../context/TrackerContext';
@@ -52,6 +54,7 @@ export function TreesPage({ preset }: { preset?: TreesFilterPreset }) {
   const [highlightedTreeId, setHighlightedTreeId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showBatchModal, setShowBatchModal] = useState(false);
+  const [showBatchQrModal, setShowBatchQrModal] = useState(false);
 
   const todayISO = getTodayISO();
 
@@ -207,7 +210,8 @@ export function TreesPage({ preset }: { preset?: TreesFilterPreset }) {
   };
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className={showBatchQrModal ? 'space-y-6 print:hidden' : 'space-y-6'}>
       {/* Page Title & Primary CTA */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -220,6 +224,18 @@ export function TreesPage({ preset }: { preset?: TreesFilterPreset }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowBatchQrModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <QrCode className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+            <span>
+              {selectedActiveTrees.length > 0
+                ? `Print QR Tags (${selectedActiveTrees.length})`
+                : 'Print QR Tags'}
+            </span>
+          </button>
           {selectedActiveTrees.length > 0 && (
             <button
               type="button"
@@ -694,6 +710,20 @@ export function TreesPage({ preset }: { preset?: TreesFilterPreset }) {
           onSuccess={() => setSelectedIds([])}
         />
       )}
-    </div>
+      </div>
+
+      {showBatchQrModal && (
+        <BatchQrPrintModal
+          trees={trees}
+          zones={zones}
+          initialSelectedIds={
+            selectedActiveTrees.length > 0
+              ? selectedActiveTrees.map((t) => t.id)
+              : activeFilteredTrees.map((t) => t.id)
+          }
+          onClose={() => setShowBatchQrModal(false)}
+        />
+      )}
+    </>
   );
 }

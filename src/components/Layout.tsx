@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trees,
+  Trophy,
   UserCheck,
   Users,
   X,
@@ -81,6 +82,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
       label: 'Reports',
       icon: BarChart3,
       target: { name: 'reports' },
+    },
+    {
+      id: 'leaderboard',
+      label: 'Leaderboard',
+      icon: Trophy,
+      target: { name: 'leaderboard' },
     },
   ];
 

@@ -167,6 +167,16 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  .qr-tag-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   [data-theme="night"] {
     --bg-canvas: #ffffff;
     --bg-surface: #ffffff;

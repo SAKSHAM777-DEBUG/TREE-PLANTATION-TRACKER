@@ -10,9 +10,17 @@ import {
 } from '../utils/dateUtils';
 import { estimateTreeEcoBenefits } from '../utils/ecoBenefits';
 import {
+  computeVolunteerLeaderboard,
+  SCORE_WEIGHTS,
+} from '../utils/leaderboardEngine';
+import {
   buildNaacAuditJson,
   computeNaacAuditSummary,
 } from '../utils/naacAudit';
+import {
+  buildTreeScanUrl,
+  buildWeatherproofTagSvg,
+} from '../utils/qrTagBuilder';
 import {
   addGrowthRecord,
   addTreeRecord,
@@ -511,4 +519,116 @@ test('TC-08: Photo payload validation, enum enforcement, and note length clampin
   assert.equal(badActionRes.ok, false);
   assert.equal(badActionRes.field, 'action');
 });
+
+test('TC-09: Volunteer leaderboard computes monthly points, role filters, and achievement badges from real records', () => {
+  const seed = buildSeedData();
+  const currentMonth = getTodayISO().slice(0, 7);
+
+  const monthlyAll = computeVolunteerLeaderboard({
+    users: seed.users,
+    trees: seed.trees,
+    careVisits: seed.careVisits,
+    growthLogs: seed.growthLogs,
+    photos: seed.photos,
+    scheduledTasks: seed.scheduledTasks,
+    scope: 'month',
+    monthKey: currentMonth,
+    roleFilter: 'all',
+  });
+
+  assert.equal(monthlyAll.entries.length, seed.users.length);
+  assert.ok(monthlyAll.totalPoints > 0);
+  // Ranks must be strictly monotonic and sorted by descending points
+  for (let i = 0; i < monthlyAll.entries.length - 1; i++) {
+    assert.equal(monthlyAll.entries[i].rank, i + 1);
+    assert.ok(monthlyAll.entries[i].points >= monthlyAll.entries[i + 1].points);
+  }
+
+  // Volunteers-only filter includes only volunteer role
+  const volunteersOnly = computeVolunteerLeaderboard({
+    users: seed.users,
+    trees: seed.trees,
+    careVisits: seed.careVisits,
+    growthLogs: seed.growthLogs,
+    photos: seed.photos,
+    scheduledTasks: seed.scheduledTasks,
+    scope: 'month',
+    monthKey: currentMonth,
+    roleFilter: 'volunteer',
+  });
+  assert.ok(volunteersOnly.entries.every((e) => e.user.role === 'volunteer'));
+
+  // Empty historical month has 0 points and 0 unlocked badges
+  const emptyMonth = computeVolunteerLeaderboard({
+    users: seed.users,
+    trees: seed.trees,
+    careVisits: seed.careVisits,
+    growthLogs: seed.growthLogs,
+    photos: seed.photos,
+    scheduledTasks: seed.scheduledTasks,
+    scope: 'month',
+    monthKey: '2019-01',
+  });
+  assert.equal(emptyMonth.totalPoints, 0);
+  assert.equal(emptyMonth.totalBadgesUnlocked, 0);
+
+  // Verify exact score math after adding a new tree by Aarav today
+  const state = createFreshState('user-aarav');
+  const today = getTodayISO();
+  const planted = addTreeRecord(state, {
+    tag: 'GLA-LEADER-01',
+    species: 'Neem',
+    zone_id: 'zone-academic',
+    location: 'AB-I Courtyard',
+    map_x: 40,
+    map_y: 45,
+    planted_on: today,
+    status: 'Healthy',
+    initial_height_cm: 90,
+  });
+  assert.equal(planted.ok, true);
+  const updatedBoard = computeVolunteerLeaderboard({
+    users: planted.nextState!.users,
+    trees: planted.nextState!.trees,
+    careVisits: planted.nextState!.careVisits,
+    growthLogs: planted.nextState!.growthLogs,
+    photos: planted.nextState!.photos,
+    scheduledTasks: planted.nextState!.scheduledTasks,
+    scope: 'month',
+    monthKey: currentMonth,
+  });
+
+  const beforeAarav = monthlyAll.entries.find((e) => e.user.id === 'user-aarav')!;
+  const afterAarav = updatedBoard.entries.find((e) => e.user.id === 'user-aarav')!;
+  assert.equal(
+    afterAarav.points - beforeAarav.points,
+    SCORE_WEIGHTS.treePlanted +
+      SCORE_WEIGHTS.careVisit +
+      SCORE_WEIGHTS.growthLog
+  );
+  const pioneerBadge = afterAarav.badges.find((b) => b.id === 'green-pioneer');
+  assert.equal(pioneerBadge?.unlocked, true);
+});
+
+test('TC-10: Weatherproof QR tag builder generates direct scan URLs and safe print-ready SVG plaques', () => {
+  const seed = buildSeedData();
+  const sampleTree = seed.trees[0];
+  const sampleZone = seed.zones.find((z) => z.id === sampleTree.zone_id);
+
+  const scanUrl = buildTreeScanUrl(sampleTree.tag);
+  assert.equal(scanUrl, `#/trees/${encodeURIComponent(sampleTree.tag)}`);
+
+  const svg = buildWeatherproofTagSvg({
+    tree: sampleTree,
+    zone: sampleZone,
+    qrSvg: '<svg viewBox="0 0 21 21"><rect width="21" height="21"/></svg>',
+  });
+
+  assert.equal(svg.includes(sampleTree.tag), true);
+  assert.equal(svg.includes(sampleTree.species), true);
+  assert.equal(svg.includes('Error Recovery H'), true);
+  assert.equal(svg.includes('stroke-dasharray="6 4"'), true);
+});
+
+
 

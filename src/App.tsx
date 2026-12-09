@@ -3,6 +3,7 @@ import { Layout } from './components/Layout';
 import { ThemeProvider } from './context/ThemeContext';
 import { TrackerProvider, useTracker } from './context/TrackerContext';
 import { AddTreePage } from './pages/AddTreePage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { TreeDetailsPage } from './pages/TreeDetailsPage';
@@ -22,6 +23,8 @@ function AppRouter() {
       return <SchedulePage preset={route.preset} />;
     case 'reports':
       return <ReportsPage />;
+    case 'leaderboard':
+      return <LeaderboardPage />;
   }
 }
 

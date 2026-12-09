@@ -287,7 +287,7 @@ export function TreeDetailsPage({ treeId }: { treeId: string }) {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
           >
             <QrCode className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
-            <span>QR Tag</span>
+            <span>Weatherproof QR Tag</span>
           </button>
           <button
             type="button"
