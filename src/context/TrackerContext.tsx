@@ -70,6 +70,32 @@ export interface ActionResult<T = void> {
   data?: T;
 }
 
+export interface BackendVerificationReport {
+  ok: boolean;
+  valid: boolean;
+  checkedAt: string;
+  counts: {
+    trees: number;
+    careVisits: number;
+    growthLogs: number;
+    photos: number;
+    scheduledTasks: number;
+  };
+  issues: Array<{
+    collection: string;
+    recordId: string;
+    code: string;
+    message: string;
+  }>;
+  auditSummary?: {
+    totalRegistered: number;
+    activeTrees: number;
+    survivalRatePct: number;
+    careCompliance14dPct: number;
+    annualCo2Kg: number;
+  };
+}
+
 interface TrackerContextValue extends TrackerState {
   currentUser: User;
   route: AppRoute;
@@ -95,6 +121,7 @@ interface TrackerContextValue extends TrackerState {
   scheduleTask: (input: ScheduleTaskInput) => Promise<ActionResult<ScheduledTask>>;
   completeTask: (input: CompleteTaskInput) => Promise<ActionResult>;
   cancelTask: (taskId: string, reason: string) => Promise<ActionResult>;
+  verifySavedRecordsInBackend: () => Promise<BackendVerificationReport | null>;
   getUserById: (id: string) => User | undefined;
   getZoneById: (id: string) => Zone | undefined;
   // Firebase Cloud Sync & Auth
@@ -826,10 +853,115 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const isTagDuplicate = (rawTag: string) => isTagTaken(activeState, rawTag);
 
+  const validateActionInBackend = async (
+    action:
+      | 'add-tree'
+      | 'update-status'
+      | 'care-visit'
+      | 'batch-care'
+      | 'growth-log'
+      | 'schedule-task'
+      | 'complete-task'
+      | 'cancel-task',
+    payload: unknown
+  ): Promise<ActionResult> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch('/api/records/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          action,
+          payload,
+          actor: {
+            id: currentUser.id,
+            role: currentUser.role,
+            name: currentUser.name,
+            department: currentUser.department,
+          },
+          snapshot: {
+            trees: activeState.trees,
+            scheduledTasks: activeState.scheduledTasks,
+            users: activeState.users,
+            zones: activeState.zones,
+          },
+        }),
+      });
+      if (response.status >= 500) {
+        return { ok: true };
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        field?: string;
+      };
+      if (!response.ok || data.ok === false) {
+        return {
+          ok: false,
+          error: data.error || 'Backend validation rejected this submission.',
+          field: data.field,
+        };
+      }
+      return { ok: true };
+    } catch {
+      // Offline / transient network unavailability gracefully falls back to identical local engine rules
+      return { ok: true };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const verifySavedRecordsInBackend = async (): Promise<BackendVerificationReport | null> => {
+    try {
+      const response = await fetch('/api/records/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campusName,
+          trees: activeState.trees,
+          careVisits: activeState.careVisits,
+          growthLogs: activeState.growthLogs,
+          photos: activeState.photos,
+          scheduledTasks: activeState.scheduledTasks,
+        }),
+      });
+      if (!response.ok) {
+        pushToast({
+          type: 'error',
+          title: 'Backend verification failed',
+          detail: 'Could not reach the record verification service.',
+        });
+        return null;
+      }
+      const report = (await response.json()) as BackendVerificationReport;
+      pushToast({
+        type: report.valid ? 'success' : 'error',
+        title: report.valid
+          ? 'Saved records verified in backend'
+          : `Found ${report.issues.length} record integrity issue(s)`,
+        detail: `${report.counts.trees} trees, ${report.counts.careVisits} visits, ${report.counts.growthLogs} growth logs, ${report.counts.photos} photos, ${report.counts.scheduledTasks} tasks checked.`,
+      });
+      return report;
+    } catch {
+      pushToast({
+        type: 'error',
+        title: 'Backend unreachable',
+        detail: 'Unable to run backend record verification right now.',
+      });
+      return null;
+    }
+  };
+
   const addTree = async (input: AddTreeInput): Promise<ActionResult<Tree>> => {
     const res = addTreeRecord(activeState, input);
     if (!res.ok || !res.nextState || !res.data) {
       return { ok: false, error: res.error, field: res.field };
+    }
+    const backendCheck = await validateActionInBackend('add-tree', input);
+    if (!backendCheck.ok) {
+      return { ok: false, error: backendCheck.error, field: backendCheck.field };
     }
 
     const newTree = res.data;
@@ -929,6 +1061,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok || !res.nextState) {
       return { ok: false, error: res.error, field: res.field };
     }
+    const backendCheck = await validateActionInBackend('update-status', {
+      treeId,
+      newStatus,
+      note,
+    });
+    if (!backendCheck.ok) {
+      return backendCheck;
+    }
 
     const tree = activeState.trees.find((t) => t.id === treeId);
 
@@ -977,6 +1117,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     const res = recordCareVisitRecord(activeState, input);
     if (!res.ok || !res.nextState || !res.data) {
       return { ok: false, error: res.error, field: res.field };
+    }
+    const backendCheck = await validateActionInBackend('care-visit', input);
+    if (!backendCheck.ok) {
+      return { ok: false, error: backendCheck.error, field: backendCheck.field };
     }
     const visit = res.data;
     const tree = activeState.trees.find((t) => t.id === input.tree_id);
@@ -1048,6 +1192,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok || !res.nextState || !res.data) {
       return { ok: false, error: res.error, field: res.field };
     }
+    const backendCheck = await validateActionInBackend('batch-care', input);
+    if (!backendCheck.ok) {
+      return { ok: false, error: backendCheck.error, field: backendCheck.field };
+    }
 
     if (isCloudMode && firebaseUser) {
       const createdVisits = res.nextState.careVisits.slice(0, res.data);
@@ -1089,6 +1237,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     const res = addGrowthRecord(activeState, input);
     if (!res.ok || !res.nextState || !res.data) {
       return { ok: false, error: res.error, field: res.field };
+    }
+    const backendCheck = await validateActionInBackend('growth-log', input);
+    if (!backendCheck.ok) {
+      return { ok: false, error: backendCheck.error, field: backendCheck.field };
     }
     const log = res.data;
     const tree = activeState.trees.find((t) => t.id === input.tree_id);
@@ -1134,6 +1286,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok || !res.nextState || !res.data) {
       return { ok: false, error: res.error, field: res.field };
     }
+    const backendCheck = await validateActionInBackend('schedule-task', input);
+    if (!backendCheck.ok) {
+      return { ok: false, error: backendCheck.error, field: backendCheck.field };
+    }
     const task = res.data;
     const tree = activeState.trees.find((t) => t.id === input.tree_id);
     const assignee = getUserById(task.assigned_user_id);
@@ -1173,6 +1329,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     const res = completeTaskRecord(activeState, input);
     if (!res.ok || !res.nextState) {
       return { ok: false, error: res.error, field: res.field };
+    }
+    const backendCheck = await validateActionInBackend('complete-task', input);
+    if (!backendCheck.ok) {
+      return backendCheck;
     }
     const task = activeState.scheduledTasks.find((t) => t.id === input.task_id);
     const tree = task
@@ -1260,6 +1420,13 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok || !res.nextState) {
       return { ok: false, error: res.error, field: res.field };
     }
+    const backendCheck = await validateActionInBackend('cancel-task', {
+      taskId,
+      reason,
+    });
+    if (!backendCheck.ok) {
+      return backendCheck;
+    }
 
     if (isCloudMode && firebaseUser) {
       const updated = res.nextState.scheduledTasks.find((t) => t.id === taskId)!;
@@ -1309,6 +1476,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         scheduleTask,
         completeTask,
         cancelTask,
+        verifySavedRecordsInBackend,
         getUserById,
         getZoneById,
         authReady,

@@ -23,6 +23,8 @@ import {
   scheduleTaskRecord,
   TrackerState,
   updateTreeStatusRecord,
+  validatePhotoStoragePath,
+  verifyTrackerSnapshot,
 } from '../utils/trackerEngine';
 
 function createFreshState(activeUserId = 'user-aarav'): TrackerState {
@@ -416,3 +418,97 @@ test('Regression: addTreeRecord and addGrowthRecord reject out-of-range measurem
   assert.equal(badCanopy.ok, false);
   assert.equal(badCanopy.field, 'canopy_spread_cm');
 });
+
+test('TC-07: Saved records verification flags duplicates, orphans, oversized photos, and broken task links', () => {
+  const seed = buildSeedData();
+
+  const cleanCheck = verifyTrackerSnapshot({
+    trees: seed.trees,
+    careVisits: seed.careVisits,
+    growthLogs: seed.growthLogs,
+    photos: seed.photos,
+    scheduledTasks: seed.scheduledTasks,
+  });
+  assert.equal(cleanCheck.valid, true);
+  assert.equal(cleanCheck.issues.length, 0);
+  assert.equal(cleanCheck.counts.trees, seed.trees.length);
+
+  const dupTree = { ...seed.trees[0], id: 'tree-dup-999' };
+  const orphanVisit = {
+    ...seed.careVisits[0],
+    id: 'visit-orphan-1',
+    tree_id: 'missing-tree-id',
+  };
+  const oversizedPhoto = {
+    ...seed.photos[0],
+    id: 'photo-oversized-1',
+    storage_path: `data:image/jpeg;base64,${'A'.repeat(96000)}`,
+  };
+  const brokenTask = {
+    ...seed.scheduledTasks[0],
+    id: 'task-broken-1',
+    status: 'completed' as const,
+    completion_care_visit_id: undefined,
+  };
+
+  const dirtyCheck = verifyTrackerSnapshot({
+    trees: [...seed.trees, dupTree],
+    careVisits: [...seed.careVisits, orphanVisit],
+    growthLogs: seed.growthLogs,
+    photos: [...seed.photos, oversizedPhoto],
+    scheduledTasks: [...seed.scheduledTasks, brokenTask],
+  });
+
+  assert.equal(dirtyCheck.valid, false);
+  const codes = new Set(dirtyCheck.issues.map((i) => i.code));
+  assert.equal(codes.has('DUPLICATE_TAG'), true);
+  assert.equal(codes.has('ORPHAN_CARE_VISIT'), true);
+  assert.equal(codes.has('INVALID_PHOTO_PAYLOAD'), true);
+  assert.equal(codes.has('TASK_MISSING_VISIT_LINK'), true);
+});
+
+test('TC-08: Photo payload validation, enum enforcement, and note length clamping align with Firestore rules', () => {
+  const state = createFreshState('user-aarav');
+  const today = getTodayISO();
+
+  const validPhoto = validatePhotoStoragePath('/src/assets/images/gla_neem_tree_1796802474980.jpg');
+  assert.equal(validPhoto.ok, true);
+
+  const oversizedPhoto = validatePhotoStoragePath(
+    `data:image/webp;base64,${'B'.repeat(96000)}`
+  );
+  assert.equal(oversizedPhoto.ok, false);
+
+  const badUrlPhoto = validatePhotoStoragePath('javascript:alert(1)');
+  assert.equal(badUrlPhoto.ok, false);
+
+  const longNote = 'N'.repeat(1300);
+  const visitRes = recordCareVisitRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    action: 'Watering',
+    note: longNote,
+    photo_data_url: `data:image/jpeg;base64,${'C'.repeat(96000)}`,
+  });
+  assert.equal(visitRes.ok, false);
+  assert.equal(visitRes.field, 'photo_data_url');
+
+  const validLongVisit = recordCareVisitRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    action: 'Watering',
+    note: longNote,
+  });
+  assert.equal(validLongVisit.ok, true);
+  assert.equal(validLongVisit.data!.note.length <= 1000, true);
+
+  const badActionRes = recordCareVisitRecord(state, {
+    tree_id: 'tree-001',
+    date: today,
+    action: 'InvalidAction' as never,
+    note: 'Valid care note here',
+  });
+  assert.equal(badActionRes.ok, false);
+  assert.equal(badActionRes.field, 'action');
+});
+

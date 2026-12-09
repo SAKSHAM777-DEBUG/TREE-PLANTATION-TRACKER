@@ -1,20 +1,27 @@
 import {
   AlertCircle,
   BarChart3,
+  CheckCircle2,
   Download,
   Droplets,
   FileCheck2,
   FileJson,
   Leaf,
+  Loader2,
   Printer,
   Ruler,
+  ShieldCheck,
   TrendingUp,
   Users,
   Wind,
+  X,
 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { SurvivalStatusBadge } from '../components/StatusBadge';
-import { useTracker } from '../context/TrackerContext';
+import {
+  BackendVerificationReport,
+  useTracker,
+} from '../context/TrackerContext';
 import { formatShortDate } from '../utils/dateUtils';
 import {
   estimateTreeEcoBenefits,
@@ -35,9 +42,14 @@ export function ReportsPage() {
     growthLogs,
     careVisits,
     scheduledTasks,
+    verifySavedRecordsInBackend,
     navigate,
     pushToast,
   } = useTracker();
+
+  const [verifyingRecords, setVerifyingRecords] = useState(false);
+  const [verificationReport, setVerificationReport] =
+    useState<BackendVerificationReport | null>(null);
 
   const audit = useMemo(
     () =>
@@ -225,6 +237,18 @@ export function ReportsPage() {
     window.print();
   };
 
+  const handleVerifyRecords = async () => {
+    setVerifyingRecords(true);
+    try {
+      const report = await verifySavedRecordsInBackend();
+      if (report) {
+        setVerificationReport(report);
+      }
+    } finally {
+      setVerifyingRecords(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Interactive Screen Reports View */}
@@ -240,6 +264,19 @@ export function ReportsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleVerifyRecords}
+              disabled={verifyingRecords}
+              className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            >
+              {verifyingRecords ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+              )}
+              <span>{verifyingRecords ? 'Verifying...' : 'Verify Audit Records'}</span>
+            </button>
             <button
               type="button"
               onClick={handlePrintPdfAudit}
@@ -266,6 +303,65 @@ export function ReportsPage() {
             </button>
           </div>
         </div>
+
+        {verificationReport && (
+          <section
+            aria-label="Audit record verification summary"
+            className={`rounded-2xl border p-4 sm:p-5 shadow-xs ${
+              verificationReport.valid
+                ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30'
+                : 'border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                {verificationReport.valid ? (
+                  <CheckCircle2
+                    className="h-5 w-5 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertCircle
+                    className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="space-y-1">
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    {verificationReport.valid
+                      ? 'All Saved Campus Records Verified'
+                      : `${verificationReport.issues.length} Record Consistency Issue${verificationReport.issues.length === 1 ? '' : 's'} Found`}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] tabular-nums">
+                    Checked {verificationReport.counts.trees} trees,{' '}
+                    {verificationReport.counts.careVisits} care visits,{' '}
+                    {verificationReport.counts.growthLogs} growth logs,{' '}
+                    {verificationReport.counts.photos} photos, and{' '}
+                    {verificationReport.counts.scheduledTasks} scheduled tasks.
+                  </p>
+                  {verificationReport.issues.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-xs sm:text-sm text-amber-900 dark:text-amber-200 list-disc pl-4">
+                      {verificationReport.issues.slice(0, 6).map((issue, idx) => (
+                        <li key={`${issue.collection}-${issue.recordId}-${idx}`}>
+                          <span className="font-semibold">{issue.collection}:</span>{' '}
+                          {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerificationReport(null)}
+                aria-label="Dismiss verification summary"
+                className="rounded-lg p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

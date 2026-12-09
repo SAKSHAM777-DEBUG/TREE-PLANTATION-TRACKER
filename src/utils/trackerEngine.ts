@@ -99,6 +99,63 @@ function nextUid(prefix: string): string {
   return `${prefix}-${Date.now()}-${idCounter}`;
 }
 
+export const VALID_SURVIVAL_STATUSES = new Set<SurvivalStatus>([
+  'Healthy',
+  'Needs Attention',
+  'Critical',
+  'Deceased / Removed',
+]);
+
+export const VALID_CARE_ACTIONS = new Set<CareAction>([
+  'Watering',
+  'Weeding',
+  'Fertilizing',
+  'Mulching',
+  'Pruning',
+  'Pest Treatment',
+  'Health Inspection',
+  'Status Update',
+]);
+
+export const VALID_TASK_TYPES = new Set<TaskType>([
+  'Watering',
+  'Weeding',
+  'Fertilizing',
+  'Mulching',
+  'Pruning',
+  'Pest Treatment',
+  'Health Inspection',
+]);
+
+export function validatePhotoStoragePath(raw: unknown): {
+  ok: boolean;
+  error?: string;
+} {
+  if (raw === undefined || raw === null || raw === '') return { ok: true };
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Photo payload must be a valid image string.' };
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length > 95000) {
+    return {
+      ok: false,
+      error: 'Compressed photo exceeds the 95,000-character cloud storage limit.',
+    };
+  }
+  const isDataImage = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(
+    trimmed
+  );
+  const isLocalAsset = trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/');
+  const isHttps = /^https:\/\/[^\s]+$/i.test(trimmed);
+  if (!isDataImage && !isLocalAsset && !isHttps) {
+    return {
+      ok: false,
+      error: 'Photo must be a JPEG, PNG, or WebP image data URL or valid asset path.',
+    };
+  }
+  return { ok: true };
+}
+
 export function getActiveUser(state: TrackerState): User {
   return (
     state.users.find((u) => u.id === state.activeUserId) || state.users[0]
@@ -171,6 +228,14 @@ export function addTreeRecord(
       error: 'Plantation date must be a valid calendar date on or before today.',
     };
   }
+  if (!VALID_SURVIVAL_STATUSES.has(input.status)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'status',
+      error: 'Invalid survival status selected.',
+    };
+  }
   if (
     input.status === 'Deceased / Removed' &&
     currentUser.role !== 'gardener'
@@ -180,6 +245,15 @@ export function addTreeRecord(
       httpStatus: 403,
       field: 'status',
       error: 'Only Campus Gardeners can set status to Deceased / Removed.',
+    };
+  }
+  const photoCheck = validatePhotoStoragePath(input.photo_data_url);
+  if (!photoCheck.ok) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'photo_data_url',
+      error: photoCheck.error,
     };
   }
   if (
@@ -344,6 +418,15 @@ export function updateTreeStatusRecord(
   const tree = state.trees.find((t) => t.id === treeId);
   if (!tree) return { ok: false, httpStatus: 404, error: 'Tree not found.' };
 
+  if (!VALID_SURVIVAL_STATUSES.has(newStatus)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'status',
+      error: 'Invalid survival status selected.',
+    };
+  }
+
   if (
     newStatus === 'Deceased / Removed' &&
     currentUser.role !== 'gardener'
@@ -374,7 +457,7 @@ export function updateTreeStatusRecord(
     volunteer_id: currentUser.id,
     date: todayISO >= tree.planted_on ? todayISO : tree.planted_on,
     action: 'Status Update',
-    note: trimmedNote,
+    note: trimmedNote.slice(0, 1000),
     recorded_status: newStatus,
     created_at: nowISO,
   };
@@ -424,12 +507,12 @@ export function recordCareVisitRecord(
       error: 'Care visit date cannot precede the tree’s plantation date.',
     };
   }
-  if (!input.action) {
+  if (!input.action || !VALID_CARE_ACTIONS.has(input.action)) {
     return {
       ok: false,
       httpStatus: 400,
       field: 'action',
-      error: 'Care action is required.',
+      error: 'Valid care action is required.',
     };
   }
   const trimmedNote = input.note.trim();
@@ -442,6 +525,17 @@ export function recordCareVisitRecord(
     };
   }
   if (
+    input.new_status &&
+    !VALID_SURVIVAL_STATUSES.has(input.new_status)
+  ) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'new_status',
+      error: 'Invalid survival status selected.',
+    };
+  }
+  if (
     input.new_status === 'Deceased / Removed' &&
     currentUser.role !== 'gardener'
   ) {
@@ -450,6 +544,15 @@ export function recordCareVisitRecord(
       httpStatus: 403,
       field: 'new_status',
       error: 'Only Campus Gardeners can mark a tree Deceased / Removed.',
+    };
+  }
+  const photoCheck = validatePhotoStoragePath(input.photo_data_url);
+  if (!photoCheck.ok) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'photo_data_url',
+      error: photoCheck.error,
     };
   }
 
@@ -562,6 +665,15 @@ export function recordBatchCareRound(
     }
   }
 
+  if (!input.action || !VALID_CARE_ACTIONS.has(input.action)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'action',
+      error: 'Valid care action is required.',
+    };
+  }
+
   const nowISO = new Date().toISOString();
   const createdVisits: CareVisit[] = targetTrees.map((t) => ({
     id: nextUid('visit'),
@@ -569,7 +681,7 @@ export function recordBatchCareRound(
     volunteer_id: currentUser.id,
     date: input.date,
     action: input.action,
-    note: `[Batch Field Round] ${trimmedNote}`,
+    note: `[Batch Field Round] ${trimmedNote}`.slice(0, 1000),
     created_at: nowISO,
   }));
 
@@ -668,7 +780,7 @@ export function addGrowthRecord(
       input.canopy_spread_cm !== undefined
         ? Number(input.canopy_spread_cm)
         : undefined,
-    notes: input.notes?.trim() || undefined,
+    notes: input.notes?.trim() ? input.notes.trim().slice(0, 400) : undefined,
     created_at: nowISO,
   };
 
@@ -703,6 +815,14 @@ export function scheduleTaskRecord(
       httpStatus: 400,
       field: 'tree_id',
       error: 'Cannot schedule care tasks for a Deceased / Removed tree.',
+    };
+  }
+  if (!VALID_TASK_TYPES.has(input.task_type)) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'task_type',
+      error: 'Invalid maintenance task type selected.',
     };
   }
   if (!isValidCalendarDate(input.due_date)) {
@@ -777,6 +897,17 @@ export function completeTaskRecord(
     };
   }
   if (
+    input.new_status &&
+    !VALID_SURVIVAL_STATUSES.has(input.new_status)
+  ) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'new_status',
+      error: 'Invalid survival status selected.',
+    };
+  }
+  if (
     input.new_status === 'Deceased / Removed' &&
     currentUser.role !== 'gardener'
   ) {
@@ -785,6 +916,15 @@ export function completeTaskRecord(
       httpStatus: 403,
       field: 'new_status',
       error: 'Only Campus Gardeners can mark a tree Deceased / Removed.',
+    };
+  }
+  const photoCheck = validatePhotoStoragePath(input.photo_data_url);
+  if (!photoCheck.ok) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      field: 'photo_data_url',
+      error: photoCheck.error,
     };
   }
 
@@ -799,7 +939,7 @@ export function completeTaskRecord(
     volunteer_id: currentUser.id,
     date: todayISO >= tree.planted_on ? todayISO : tree.planted_on,
     action: task.task_type,
-    note: trimmedNote,
+    note: trimmedNote.slice(0, 1000),
     recorded_status: resultingStatus,
     linked_task_id: task.id,
     created_at: nowISO,
@@ -814,7 +954,9 @@ export function completeTaskRecord(
       uploaded_by: currentUser.id,
       date: visit.date,
       storage_path: input.photo_data_url,
-      caption: input.photo_caption?.trim() || `${task.task_type} completion photo`,
+      caption: (
+        input.photo_caption?.trim() || `${task.task_type} completion photo`
+      ).slice(0, 240),
       created_at: nowISO,
     });
   }
@@ -902,10 +1044,206 @@ export function cancelTaskRecord(
               ...t,
               status: 'cancelled',
               cancelled_at: nowISO,
-              cancellation_reason: trimmedReason,
+              cancellation_reason: trimmedReason.slice(0, 400),
             }
           : t
       ),
     },
+  };
+}
+
+export interface SnapshotIssue {
+  collection: 'trees' | 'careVisits' | 'growthLogs' | 'photos' | 'scheduledTasks';
+  recordId: string;
+  code: string;
+  message: string;
+}
+
+export interface SnapshotVerificationResult {
+  valid: boolean;
+  counts: {
+    trees: number;
+    careVisits: number;
+    growthLogs: number;
+    photos: number;
+    scheduledTasks: number;
+  };
+  issues: SnapshotIssue[];
+}
+
+export function verifyTrackerSnapshot(input: {
+  trees: Tree[];
+  careVisits: CareVisit[];
+  growthLogs: GrowthLog[];
+  photos: TreePhoto[];
+  scheduledTasks: ScheduledTask[];
+}): SnapshotVerificationResult {
+  const issues: SnapshotIssue[] = [];
+  const treeMap = new Map<string, Tree>();
+  const seenTags = new Map<string, string>();
+
+  for (const tree of input.trees) {
+    treeMap.set(tree.id, tree);
+    const normalizedTag = (tree.tag || '').trim().toUpperCase();
+    if (!normalizedTag || !/^[A-Z0-9-]{2,40}$/.test(normalizedTag)) {
+      issues.push({
+        collection: 'trees',
+        recordId: tree.id,
+        code: 'INVALID_TAG',
+        message: `Tree ${tree.id} has an invalid physical tag "${tree.tag}".`,
+      });
+    } else {
+      const existingOwner = seenTags.get(normalizedTag);
+      if (existingOwner) {
+        issues.push({
+          collection: 'trees',
+          recordId: tree.id,
+          code: 'DUPLICATE_TAG',
+          message: `Duplicate physical tag "${normalizedTag}" shared with tree ${existingOwner}.`,
+        });
+      } else {
+        seenTags.set(normalizedTag, tree.id);
+      }
+    }
+
+    if (!isValidCalendarDate(tree.planted_on) || isFutureDate(tree.planted_on)) {
+      issues.push({
+        collection: 'trees',
+        recordId: tree.id,
+        code: 'INVALID_PLANTED_DATE',
+        message: `Tree ${tree.tag || tree.id} has invalid or future plantation date "${tree.planted_on}".`,
+      });
+    }
+    if (!VALID_SURVIVAL_STATUSES.has(tree.status)) {
+      issues.push({
+        collection: 'trees',
+        recordId: tree.id,
+        code: 'INVALID_STATUS',
+        message: `Tree ${tree.tag || tree.id} has unsupported status "${tree.status}".`,
+      });
+    }
+    if (
+      !Number.isFinite(tree.lat) ||
+      tree.lat < -90 ||
+      tree.lat > 90 ||
+      !Number.isFinite(tree.lng) ||
+      tree.lng < -180 ||
+      tree.lng > 180
+    ) {
+      issues.push({
+        collection: 'trees',
+        recordId: tree.id,
+        code: 'INVALID_COORDS',
+        message: `Tree ${tree.tag || tree.id} has out-of-range GPS coordinates.`,
+      });
+    }
+  }
+
+  for (const visit of input.careVisits) {
+    if (!treeMap.has(visit.tree_id)) {
+      issues.push({
+        collection: 'careVisits',
+        recordId: visit.id,
+        code: 'ORPHAN_CARE_VISIT',
+        message: `Care visit ${visit.id} references missing tree ${visit.tree_id}.`,
+      });
+    }
+    if (!isValidCalendarDate(visit.date) || isFutureDate(visit.date)) {
+      issues.push({
+        collection: 'careVisits',
+        recordId: visit.id,
+        code: 'INVALID_VISIT_DATE',
+        message: `Care visit ${visit.id} has invalid or future date "${visit.date}".`,
+      });
+    }
+    if (!visit.note || visit.note.trim().length < 3 || visit.note.length > 1000) {
+      issues.push({
+        collection: 'careVisits',
+        recordId: visit.id,
+        code: 'INVALID_VISIT_NOTE',
+        message: `Care visit ${visit.id} note length violates schema bounds (3–1000 chars).`,
+      });
+    }
+  }
+
+  for (const log of input.growthLogs) {
+    if (!treeMap.has(log.tree_id)) {
+      issues.push({
+        collection: 'growthLogs',
+        recordId: log.id,
+        code: 'ORPHAN_GROWTH_LOG',
+        message: `Growth log ${log.id} references missing tree ${log.tree_id}.`,
+      });
+    }
+    if (!Number.isFinite(log.height_cm) || log.height_cm < 1 || log.height_cm > 5000) {
+      issues.push({
+        collection: 'growthLogs',
+        recordId: log.id,
+        code: 'INVALID_HEIGHT',
+        message: `Growth log ${log.id} height (${log.height_cm} cm) is out of range (1–5000 cm).`,
+      });
+    }
+  }
+
+  for (const photo of input.photos) {
+    if (!treeMap.has(photo.tree_id)) {
+      issues.push({
+        collection: 'photos',
+        recordId: photo.id,
+        code: 'ORPHAN_PHOTO',
+        message: `Photo ${photo.id} references missing tree ${photo.tree_id}.`,
+      });
+    }
+    const photoCheck = validatePhotoStoragePath(photo.storage_path);
+    if (!photoCheck.ok || !photo.storage_path) {
+      issues.push({
+        collection: 'photos',
+        recordId: photo.id,
+        code: 'INVALID_PHOTO_PAYLOAD',
+        message: photoCheck.error || `Photo ${photo.id} has empty or oversized storage path.`,
+      });
+    }
+  }
+
+  for (const task of input.scheduledTasks) {
+    if (!treeMap.has(task.tree_id)) {
+      issues.push({
+        collection: 'scheduledTasks',
+        recordId: task.id,
+        code: 'ORPHAN_TASK',
+        message: `Scheduled task ${task.id} references missing tree ${task.tree_id}.`,
+      });
+    }
+    if (task.status === 'completed' && !task.completion_care_visit_id) {
+      issues.push({
+        collection: 'scheduledTasks',
+        recordId: task.id,
+        code: 'TASK_MISSING_VISIT_LINK',
+        message: `Completed task ${task.id} is missing completion_care_visit_id.`,
+      });
+    }
+    if (
+      task.status === 'cancelled' &&
+      (!task.cancellation_reason || task.cancellation_reason.trim().length < 3)
+    ) {
+      issues.push({
+        collection: 'scheduledTasks',
+        recordId: task.id,
+        code: 'TASK_MISSING_CANCEL_REASON',
+        message: `Cancelled task ${task.id} is missing a valid cancellation_reason.`,
+      });
+    }
+  }
+
+  return {
+    valid: issues.length === 0,
+    counts: {
+      trees: input.trees.length,
+      careVisits: input.careVisits.length,
+      growthLogs: input.growthLogs.length,
+      photos: input.photos.length,
+      scheduledTasks: input.scheduledTasks.length,
+    },
+    issues,
   };
 }

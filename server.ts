@@ -1,9 +1,32 @@
 import 'dotenv/config';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { SEED_ZONES } from './src/data/seedData';
+import type {
+  CareVisit,
+  GrowthLog,
+  ScheduledTask,
+  SurvivalStatus,
+  Tree,
+  TreePhoto,
+  User,
+} from './src/types/tracker';
+import { computeNaacAuditSummary } from './src/utils/naacAudit';
+import {
+  addGrowthRecord,
+  addTreeRecord,
+  cancelTaskRecord,
+  completeTaskRecord,
+  recordBatchCareRound,
+  recordCareVisitRecord,
+  scheduleTaskRecord,
+  TrackerState,
+  updateTreeStatusRecord,
+  verifyTrackerSnapshot,
+} from './src/utils/trackerEngine';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -143,8 +166,218 @@ async function startServer() {
     res.json({
       status: 'ok',
       aiConfigured,
+      validationEngine: 'active',
       model: 'gemini-4-hydrogen',
       transcribeModel: 'gemini-3.5-transcribe',
+    });
+  });
+
+  app.post('/api/records/validate', (req, res) => {
+    const body = (req.body || {}) as {
+      action?: unknown;
+      payload?: unknown;
+      actor?: { id?: unknown; role?: unknown; name?: unknown; email?: unknown; department?: unknown };
+      snapshot?: {
+        trees?: unknown;
+        scheduledTasks?: unknown;
+        users?: unknown;
+        zones?: unknown;
+      };
+    };
+
+    const action = typeof body.action === 'string' ? body.action : '';
+    const payload =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as Record<string, unknown>)
+        : null;
+
+    if (!action || !payload) {
+      res.status(400).json({
+        ok: false,
+        httpStatus: 400,
+        error: 'Validation action and payload object are required.',
+      });
+      return;
+    }
+
+    const actorId =
+      typeof body.actor?.id === 'string' && body.actor.id.trim()
+        ? body.actor.id.trim().slice(0, 128)
+        : 'actor-default';
+    const actorRole = body.actor?.role === 'gardener' ? 'gardener' : 'volunteer';
+    const actorUser: User = {
+      id: actorId,
+      role: actorRole,
+      name:
+        typeof body.actor?.name === 'string' && body.actor.name.trim()
+          ? body.actor.name.trim().slice(0, 100)
+          : 'Campus Member',
+      email: typeof body.actor?.email === 'string' ? body.actor.email.slice(0, 160) : '',
+      department:
+        typeof body.actor?.department === 'string'
+          ? body.actor.department.slice(0, 120)
+          : 'GLA University',
+      created_at: new Date().toISOString(),
+    };
+
+    const rawUsers = Array.isArray(body.snapshot?.users)
+      ? (body.snapshot.users as User[])
+      : [];
+    const users = rawUsers.some((u) => u && u.id === actorId)
+      ? rawUsers
+      : [actorUser, ...rawUsers];
+
+    const state: TrackerState = {
+      users,
+      zones:
+        Array.isArray(body.snapshot?.zones) && body.snapshot.zones.length > 0
+          ? (body.snapshot.zones as typeof SEED_ZONES)
+          : SEED_ZONES,
+      trees: Array.isArray(body.snapshot?.trees)
+        ? (body.snapshot.trees as Tree[])
+        : [],
+      careVisits: [],
+      growthLogs: [],
+      photos: [],
+      scheduledTasks: Array.isArray(body.snapshot?.scheduledTasks)
+        ? (body.snapshot.scheduledTasks as ScheduledTask[])
+        : [],
+      activeUserId: actorId,
+    };
+
+    let result;
+    switch (action) {
+      case 'add-tree':
+        result = addTreeRecord(state, payload as unknown as Parameters<typeof addTreeRecord>[1]);
+        break;
+      case 'update-status':
+        result = updateTreeStatusRecord(
+          state,
+          typeof payload.treeId === 'string' ? payload.treeId : '',
+          payload.newStatus as SurvivalStatus,
+          typeof payload.note === 'string' ? payload.note : ''
+        );
+        break;
+      case 'care-visit':
+        result = recordCareVisitRecord(
+          state,
+          payload as unknown as Parameters<typeof recordCareVisitRecord>[1]
+        );
+        break;
+      case 'batch-care':
+        result = recordBatchCareRound(
+          state,
+          payload as unknown as Parameters<typeof recordBatchCareRound>[1]
+        );
+        break;
+      case 'growth-log':
+        result = addGrowthRecord(
+          state,
+          payload as unknown as Parameters<typeof addGrowthRecord>[1]
+        );
+        break;
+      case 'schedule-task':
+        result = scheduleTaskRecord(
+          state,
+          payload as unknown as Parameters<typeof scheduleTaskRecord>[1]
+        );
+        break;
+      case 'complete-task':
+        result = completeTaskRecord(
+          state,
+          payload as unknown as Parameters<typeof completeTaskRecord>[1]
+        );
+        break;
+      case 'cancel-task':
+        result = cancelTaskRecord(
+          state,
+          typeof payload.taskId === 'string' ? payload.taskId : '',
+          typeof payload.reason === 'string' ? payload.reason : ''
+        );
+        break;
+      default:
+        res.status(400).json({
+          ok: false,
+          httpStatus: 400,
+          error: `Unsupported validation action: ${action}`,
+        });
+        return;
+    }
+
+    res.status(result.httpStatus).json({
+      ok: result.ok,
+      httpStatus: result.httpStatus,
+      field: result.field,
+      error: result.error,
+      data: result.data,
+    });
+  });
+
+  app.post('/api/records/verify', (req, res) => {
+    const body = (req.body || {}) as {
+      campusName?: unknown;
+      trees?: unknown;
+      careVisits?: unknown;
+      growthLogs?: unknown;
+      photos?: unknown;
+      scheduledTasks?: unknown;
+    };
+
+    if (
+      !Array.isArray(body.trees) ||
+      !Array.isArray(body.careVisits) ||
+      !Array.isArray(body.growthLogs) ||
+      !Array.isArray(body.photos) ||
+      !Array.isArray(body.scheduledTasks)
+    ) {
+      res.status(400).json({
+        ok: false,
+        error:
+          'Saved record arrays (trees, careVisits, growthLogs, photos, scheduledTasks) are required.',
+      });
+      return;
+    }
+
+    const trees = body.trees as Tree[];
+    const careVisits = body.careVisits as CareVisit[];
+    const growthLogs = body.growthLogs as GrowthLog[];
+    const photos = body.photos as TreePhoto[];
+    const scheduledTasks = body.scheduledTasks as ScheduledTask[];
+    const campusName =
+      typeof body.campusName === 'string' && body.campusName.trim()
+        ? body.campusName.trim().slice(0, 120)
+        : 'GLA University · Mathura Campus';
+
+    const verification = verifyTrackerSnapshot({
+      trees,
+      careVisits,
+      growthLogs,
+      photos,
+      scheduledTasks,
+    });
+
+    const auditSummary = computeNaacAuditSummary({
+      campusName,
+      trees,
+      zones: SEED_ZONES,
+      careVisits,
+      growthLogs,
+      scheduledTasks,
+    });
+
+    res.json({
+      ok: true,
+      valid: verification.valid,
+      checkedAt: new Date().toISOString(),
+      counts: verification.counts,
+      issues: verification.issues,
+      auditSummary: {
+        totalRegistered: auditSummary.totalRegistered,
+        activeTrees: auditSummary.activeTrees,
+        survivalRatePct: auditSummary.survivalRatePct,
+        careCompliance14dPct: auditSummary.careCompliance14dPct,
+        annualCo2Kg: auditSummary.annualCo2Kg,
+      },
     });
   });
 
@@ -290,10 +523,11 @@ STRICT GROUNDING RULES:
 2. Cite exact tree tags (e.g., GLA-NEEM-001), zone names, and numeric figures when relevant.
 3. Keep the answer concise, practical, and easy to scan (2-5 sentences or crisp bullet lines).
 4. Always provide up to 3 relevant "suggestedActions" that let the user jump straight to the matching view with filters applied:
-   - Use view = "trees" with optional statusFilter ("Healthy" | "Needs Attention" | "Critical" | "Deceased / Removed"), zoneId (exact zone id from context), speciesFilter, activityFilter ("active" | "all" | "inactive"), onlyNeedsCheckup (true/false), or searchQuery.
-   - Use view = "schedule" with optional taskStatusFilter ("all" | "open" | "scheduled" | "overdue" | "completed" | "cancelled") or zoneId.
-   - Use view = "tree-details" with exact treeId when the user asks about a single specific tree.
+   - Use view = "trees" with optional statusFilter ("Healthy" | "Needs Attention" | "Critical" | "Deceased / Removed"), zoneId (ONLY an exact zone.id from campusContext.zones — omit if filtering across all zones), speciesFilter, activityFilter ("active" | "all" | "inactive"), onlyNeedsCheckup (true/false), or searchQuery.
+   - Use view = "schedule" with optional taskStatusFilter ("all" | "open" | "scheduled" | "overdue" | "completed" | "cancelled") or zoneId (omit if all zones).
+   - Use view = "tree-details" with exact treeId from campusContext.trees when the user asks about a single specific tree.
    - Use view = "reports" when the user asks for NAAC/ESG audit exports or campus-wide analytics.
+   - NEVER output placeholder strings like "all", "none", or "placeholder" in optional fields — simply omit optional fields that do not apply.
 5. Never recommend restricted chemical pesticides or claim lab-confirmed botanical diagnoses.
 ${languageDirective}`;
 
@@ -308,6 +542,32 @@ ${languageDirective}`;
       language === 'hi' ? 'Hindi (Devanagari)' : 'English'
     }\nCurrent Campus Data Snapshot (JSON):\n${contextString}\n\nUser Question: ${question}`;
 
+    const ctxObj = body.campusContext as {
+      zones?: Array<{ id?: unknown }>;
+      trees?: Array<{ id?: unknown; tag?: unknown; species?: unknown }>;
+    };
+    const validZoneIds = new Set(
+      (Array.isArray(ctxObj.zones) ? ctxObj.zones : SEED_ZONES)
+        .map((z) => (typeof z?.id === 'string' ? z.id : ''))
+        .filter(Boolean)
+    );
+    const validTreeIds = new Set<string>();
+    const tagToTreeId = new Map<string, string>();
+    const validSpecies = new Set<string>();
+    if (Array.isArray(ctxObj.trees)) {
+      for (const tr of ctxObj.trees) {
+        if (typeof tr?.id === 'string' && tr.id) {
+          validTreeIds.add(tr.id);
+          if (typeof tr.tag === 'string' && tr.tag) {
+            tagToTreeId.set(tr.tag.trim().toUpperCase(), tr.id);
+          }
+        }
+        if (typeof tr?.species === 'string' && tr.species) {
+          validSpecies.add(tr.species);
+        }
+      }
+    }
+
     try {
       const response = await withGeminiRetry(() =>
         ai.models.generateContent({
@@ -315,6 +575,7 @@ ${languageDirective}`;
           contents: prompt,
           config: {
             systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -372,6 +633,95 @@ ${languageDirective}`;
         suggestedActions?: Array<Record<string, unknown>>;
       };
 
+      const validActionViews = new Set(['trees', 'schedule', 'reports', 'tree-details']);
+      const validStatuses = new Set([
+        'Healthy',
+        'Needs Attention',
+        'Critical',
+        'Deceased / Removed',
+      ]);
+      const validTaskStatuses = new Set([
+        'all',
+        'open',
+        'scheduled',
+        'overdue',
+        'completed',
+        'cancelled',
+      ]);
+      const validActivities = new Set(['active', 'all', 'inactive']);
+
+      const sanitizedActions = (
+        Array.isArray(parsed.suggestedActions) ? parsed.suggestedActions : []
+      )
+        .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+        .map((a) => {
+          const view =
+            typeof a.view === 'string' && validActionViews.has(a.view)
+              ? a.view
+              : 'trees';
+          const cleaned: Record<string, unknown> = {
+            buttonLabel:
+              typeof a.buttonLabel === 'string' && a.buttonLabel.trim()
+                ? a.buttonLabel.trim().slice(0, 80)
+                : language === 'hi'
+                ? 'विवरण देखें'
+                : 'Open View',
+            view,
+          };
+
+          if (view === 'tree-details') {
+            const rawTreeId = typeof a.treeId === 'string' ? a.treeId.trim() : '';
+            const resolvedId = validTreeIds.has(rawTreeId)
+              ? rawTreeId
+              : tagToTreeId.get(rawTreeId.toUpperCase());
+            if (resolvedId) {
+              cleaned.treeId = resolvedId;
+            } else {
+              cleaned.view = 'trees';
+              if (rawTreeId && !rawTreeId.includes('placeholder')) {
+                cleaned.searchQuery = rawTreeId.slice(0, 60);
+              }
+            }
+          }
+
+          if (typeof a.zoneId === 'string' && validZoneIds.has(a.zoneId)) {
+            cleaned.zoneId = a.zoneId;
+          }
+          if (typeof a.statusFilter === 'string' && validStatuses.has(a.statusFilter)) {
+            cleaned.statusFilter = a.statusFilter;
+          }
+          if (
+            typeof a.speciesFilter === 'string' &&
+            validSpecies.has(a.speciesFilter)
+          ) {
+            cleaned.speciesFilter = a.speciesFilter;
+          }
+          if (
+            typeof a.activityFilter === 'string' &&
+            validActivities.has(a.activityFilter)
+          ) {
+            cleaned.activityFilter = a.activityFilter;
+          }
+          if (typeof a.onlyNeedsCheckup === 'boolean' && a.onlyNeedsCheckup) {
+            cleaned.onlyNeedsCheckup = true;
+          }
+          if (
+            typeof a.searchQuery === 'string' &&
+            a.searchQuery.trim() &&
+            !a.searchQuery.toLowerCase().includes('placeholder')
+          ) {
+            cleaned.searchQuery = a.searchQuery.trim().slice(0, 60);
+          }
+          if (
+            typeof a.taskStatusFilter === 'string' &&
+            validTaskStatuses.has(a.taskStatusFilter)
+          ) {
+            cleaned.taskStatusFilter = a.taskStatusFilter;
+          }
+          return cleaned;
+        })
+        .slice(0, 3);
+
       res.json({
         answer:
           typeof parsed.answer === 'string' && parsed.answer.trim()
@@ -382,9 +732,7 @@ ${languageDirective}`;
         highlights: Array.isArray(parsed.highlights)
           ? parsed.highlights.slice(0, 3)
           : [],
-        suggestedActions: Array.isArray(parsed.suggestedActions)
-          ? parsed.suggestedActions.slice(0, 3)
-          : [],
+        suggestedActions: sanitizedActions,
         model: 'gemini-4-hydrogen',
         language,
       });
@@ -507,6 +855,7 @@ STRICT SAFETY & ACCURACY RULES:
           contents: { parts },
           config: {
             systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
